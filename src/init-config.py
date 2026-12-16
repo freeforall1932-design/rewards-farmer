@@ -1,12 +1,67 @@
+import functools
 import os
 from pathlib import Path
 import time
+import run_lock
 from accounts import Account, directory_name_is_valid
 from browser import start_driver
 import sys
 import dotenv
 from typing import Literal, TextIO
 from argparse import ArgumentParser
+
+_profile_lock: run_lock.RunLock | None = None
+
+
+def ensure_profile_lock() -> bool:
+	"""Hold the profile lock from the first sign-in browser onwards.
+
+	A farmer run and a sign-in cannot use the same profile at once -
+	Chromium allows one process per user data directory - so opening the
+	browser while a run is active only produces a refusal nobody
+	explains. Acquired once per process: the lock is a flock on one open
+	file description, so acquiring again here would wait on ourselves.
+
+	Returns False when a run is active, in which case the caller must
+	not open a browser.
+	"""
+	global _profile_lock
+	if _profile_lock is not None:
+		return True
+	_profile_lock = run_lock.acquire("init-config")
+	if _profile_lock is None:
+		info = run_lock.status()
+		who = f" (started {info.since} by {info.owner})" if info else ""
+		print(f"A farmer run is using the browser profiles{who}.")
+		print("A profile cannot be signed in while a run is using it: wait for the run to finish, then try again.")
+		return False
+	return True
+
+
+def release_profile_lock() -> None:
+	"""Give the profile lock back, if this process ever took it."""
+	global _profile_lock
+	if _profile_lock is not None:
+		_profile_lock.release()
+		_profile_lock = None
+
+
+def releases_profile_lock(function):
+	"""Release the profile lock when this configuration flow ends.
+
+	The lock itself is taken lazily at the first sign-in browser, so a
+	flow that never launches one holds nothing; this guarantees that a
+	lock that was taken is given back on every way out of the flow,
+	exception and Ctrl-C included. The flock would not outlive the
+	process anyway, but a test or a future in-process caller would.
+	"""
+	@functools.wraps(function)
+	def wrapped(*args, **kwargs):
+		try:
+			return function(*args, **kwargs)
+		finally:
+			release_profile_lock()
+	return wrapped
 
 def one_of_with_default(prompt: str, options: list[str], default: str) -> str:
 	while True:
@@ -103,6 +158,7 @@ def default_unset_path_input(prompt: str, create: Literal["dir", "file", "none"]
 		else:
 			print(f"Path '{path}' does not exist. Please enter a valid path.")
 
+@releases_profile_lock
 def configure_multi_account(f: TextIO):
 	root_data_dir = path_input("Enter the root data directory for accounts", Path(__file__).parent.parent / "data-dir", create="dir")
 
@@ -129,6 +185,8 @@ def configure_multi_account(f: TextIO):
 		accounts.append(data_dir_name)
 
 		if boolean_with_default("Would you like to sign in to this profile now?", True):
+			if not ensure_profile_lock():
+				continue
 			print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
 			driver = start_driver(
@@ -273,6 +331,7 @@ def main():
 	except OSError as e:
 		print(f"Error creating or clearing the .env file: {e}")
 
+@releases_profile_lock
 def manage_accounts():
 	print("Add, remove, or modify accounts without changing other configuration settings here.\n")
 
@@ -313,6 +372,8 @@ def manage_accounts():
 				current_accounts.append(data_dir_name)
 
 				if boolean_with_default("Would you like to sign in to this profile now?", True):
+					if not ensure_profile_lock():
+						continue
 					print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
 					driver = start_driver(
@@ -358,6 +419,9 @@ def manage_accounts():
 
 				if acc_to_signin == "<none>":
 					break
+
+				if not ensure_profile_lock():
+					continue
 
 				print(f"Launching browser for account '{acc_to_signin}' for sign-in")
 

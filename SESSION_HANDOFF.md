@@ -146,15 +146,20 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 - **If wrong (false positives abort good runs):** narrow `signed_out_location` to
   `login.live.com` only, or require the URL to hold twice 5 s apart before raising.
 
-### C5r. Profile lock remainder (medium value, high confidence for init-config)
-- **Files:** `src/init-config.py` (both sign-in loops), optionally `src/signin.py`.
-- **Proposed:** acquire `run_lock` once per process before the first sign-in driver, release at
-  end of `manage_accounts()`/`configure_multi_account()`; busy → tell the user a run is active.
-  For `src/signin.py` (container): `run_lock.status()` check → friendly warning is enough
-  (its `_report_profile_refused` already explains an open profile).
-- **Tests:** patch `run_lock` in `tests/test_init_config.py`; add busy-path test.
-- **If wrong:** flock is per open-file-description — keep one fd for the whole process so
-  re-entry cannot deadlock against itself (same-process re-acquire would otherwise block).
+### C5r. Profile lock remainder — **DONE (2026-12-15, as proposed)**
+- **Files:** `src/init-config.py` (`ensure_profile_lock`, `release_profile_lock`,
+  `@releases_profile_lock` on `configure_multi_account` + `manage_accounts`, guards at all
+  three `start_driver` sites), `src/signin.py` (`_warn_if_profiles_busy` before launch),
+  tests in `tests/test_init_config.py` (3 new) and `tests/test_signin.py` (2 new), README
+  lock section.
+- **Shipped:** lock acquired lazily at the first sign-in browser (flows that never launch one,
+  including all pre-existing tests, touch nothing), one acquire per process (the flock is per
+  open file description — re-acquire would wait on ourselves), released on every flow exit
+  including Ctrl-C via the decorator; busy → print who holds it and skip that sign-in while the
+  configuration continues. `signin.py` warns (does not block) when `run_lock.status()` shows an
+  active run, naming the cause before Edge can refuse the profile.
+- **Verified:** 554 tests green (+5), ruff gate clean. No live check needed beyond ordinary
+  use: busy path is fully mocked in tests.
 
 ### C6. Daily-set poll/quiz: verify live, then implement or classify (needs a live account)
 - **Files:** `src/rewards_tasks.py` `complete_bing_daily_set`, `src/element_selectors.py`.
@@ -202,7 +207,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 3 | `src/rewards_tasks.py:730` | `Keys.CONTROL` select-all broken on macOS | DONE (A2, verify B) |
 | 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | DONE (C4, live check row 19) |
 | 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
-| 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | C5r |
+| 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | DONE (C5r) |
 | 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | C7r |
 | 7 | `src/rewards_tasks.py` daily set | no poll/quiz answer flow | C6 (needs live DOM) |
 | 8 | `pyproject.toml` / `poetry.lock` | numpy undeclared, `ollama` unused, dev deps in runtime | C1 |

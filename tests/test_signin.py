@@ -15,6 +15,7 @@ closed, which makes every later run look like the profile is open elsewhere.
 	REWARDS_BROWSER_TESTS=1 python -m unittest discover -s tests
 """
 
+import logging
 import os
 import shutil
 import signal
@@ -25,6 +26,7 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -404,6 +406,36 @@ class TestLockOwnership(unittest.TestCase):
 
 	def test_no_lock_at_all_is_not_an_error(self):
 		signin._release_profile_lock(self.account, browser_pid=4321)
+
+
+class TestBusyProfileWarning(unittest.TestCase):
+	"""The refusal Edge is about to produce gets its cause named first.
+
+	_report_profile_refused speaks only after the browser has exited;
+	this warning attaches the active run to that failure before the
+	launch, without blocking the sign-in itself.
+	"""
+
+	def lock_info(self):
+		return signin.run_lock.LockInfo(
+			owner="farmer", pid=1, pid_created=None, run_id="r1",
+			account=None, since="2026-12-15T00:00:00.000Z",
+		)
+
+	def test_a_running_farmer_is_named_before_the_browser_launches(self):
+		with mock.patch.object(signin.run_lock, "status", return_value=self.lock_info()):
+			with self.assertLogs(signin.logger, level=logging.WARNING) as captured:
+				signin._warn_if_profiles_busy()
+
+		output = "\n".join(captured.output)
+		self.assertIn("A farmer run is holding the browser profiles", output)
+		self.assertIn("started 2026-12-15T00:00:00.000Z by farmer", output)
+		self.assertIn("wait for that run to finish", output)
+
+	def test_no_active_run_means_no_warning(self):
+		with mock.patch.object(signin.run_lock, "status", return_value=None):
+			with self.assertNoLogs(signin.logger, level=logging.WARNING):
+				signin._warn_if_profiles_busy()
 
 
 if __name__ == "__main__":

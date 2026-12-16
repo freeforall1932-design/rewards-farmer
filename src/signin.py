@@ -26,6 +26,7 @@ import time
 
 import accounts
 import log_utils
+import run_lock
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +284,20 @@ class StopRequest:
 		self.requested = True
 
 
+def _warn_if_profiles_busy() -> None:
+	"""Name the run that is about to make this sign-in fail.
+
+	_report_profile_refused only gets to speak after Edge has already
+	exited, with the cause on a log line the user has no reason to read.
+	Saying it before the launch attaches the cause to the effect.
+	"""
+	info = run_lock.status()
+	if info is None:
+		return
+	logger.warning("A farmer run is holding the browser profiles (started %s by %s).", info.since, info.owner)
+	logger.warning("If Edge exits immediately below, wait for that run to finish and sign in again.")
+
+
 def main() -> int:
 	log_utils.setup_logging()
 
@@ -292,6 +307,8 @@ def main() -> int:
 		logger.error("[FAIL] %s", exc)
 
 		return 2
+
+	_warn_if_profiles_busy()
 
 	with display_stack():
 		browser = subprocess.Popen(

@@ -327,7 +327,7 @@ python src/main.py --check-only --unattended
 
 Runs write timestamped JSONL records under `runs/`, with account and task outcomes and any requested state reads. `runs/quest-steps-today.json` tracks quest links already clicked today so an unchanged link does not trigger another conditional run. Without new flags, console output stays unchanged
 
-A lock under `USER_DATA_DIR` (by default `data-dir`) prevents two farmer runs from using the same profile root at once. A second run exits with code 3 before opening Edge
+A lock under `USER_DATA_DIR` (by default `data-dir`) prevents two farmer runs from using the same profile root at once. A second run exits with code 3 before opening Edge. The configuration script (`init-config.py`) takes the same lock before opening a sign-in browser and tells you to wait if a run is active; the container's `signin` service warns the same way before launching Edge
 
 ## Windows Virtual Desktop (Windows only)
 
