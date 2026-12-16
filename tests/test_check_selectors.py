@@ -99,6 +99,8 @@ class CheckSelectors(unittest.TestCase):
 				return False
 		with ExitStack() as stack:
 			stack.enter_context(mock.patch.object(check_selectors.log_utils, "setup_logging"))
+			# main() takes the profile lock; keep these tests off the real data-dir.
+			run_lock = stack.enter_context(mock.patch.object(check_selectors, "run_lock"))
 			stack.enter_context(mock.patch.object(check_selectors.accounts, "get_default_account", return_value=accounts.Account("sample", "synthetic-profile", "Default")))
 			stack.enter_context(mock.patch.object(check_selectors.browser, "start_driver", return_value=driver))
 			stack.enter_context(mock.patch.object(check_selectors.element_selectors, "ElementSelectionUtils", return_value=elements))
@@ -110,6 +112,8 @@ class CheckSelectors(unittest.TestCase):
 			stack.enter_context(redirect_stdout(output))
 			code = check_selectors.main()
 		self.assertEqual(driver.quit_calls, 1)
+		run_lock.acquire.assert_called_once_with("check_selectors")
+		run_lock.acquire.return_value.release.assert_called_once_with()
 		return code, report.rows, output.getvalue(), opener, activities
 
 	def test_render_timeout_suggests_signin_without_blame_for_consent(self):
@@ -215,6 +219,39 @@ class CheckSelectors(unittest.TestCase):
 			_, rows, _, _, _ = self.run_diagnostic(DiagnosticDriver())
 		self.assertIn(("get_open_visual_search_sidebar", "FAILED", "RuntimeError"), rows)
 		self.assertIn("get_all_misc_cards", [row[0] for row in rows])
+
+
+class ProfileLock(unittest.TestCase):
+	"""The diagnostic must not collide with a run that already holds the profile."""
+
+	def test_a_busy_profile_exits_3_without_starting_a_browser(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors.browser, "start_driver") as start:
+			run_lock.acquire.return_value = None
+			with redirect_stdout(io.StringIO()) as output:
+				code = check_selectors.main()
+
+		self.assertEqual(code, 3)
+		start.assert_not_called()
+		self.assertIn("Another run is using the browser profiles", output.getvalue())
+
+	def test_the_lock_is_released_when_the_diagnostic_succeeds(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors, "_diagnose", return_value=0):
+			self.assertEqual(check_selectors.main(), 0)
+
+		run_lock.acquire.assert_called_once_with("check_selectors")
+		run_lock.acquire.return_value.release.assert_called_once_with()
+
+	def test_the_lock_is_released_when_the_diagnostic_raises(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors, "_diagnose", side_effect=RuntimeError("boom")):
+			self.assertRaises(RuntimeError, check_selectors.main)
+
+		run_lock.acquire.return_value.release.assert_called_once_with()
 
 
 if __name__ == "__main__":

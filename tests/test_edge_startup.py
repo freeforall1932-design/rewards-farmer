@@ -137,7 +137,8 @@ class TestStartupFailures(EnvTestCase):
 		# #70: the diagnostic tool crashed before it could diagnose anything.
 		self._raise(FAILURES[2][0])
 
-		with mock.patch.object(log_utils, "setup_logging"):
+		# run_lock is patched so the test never touches the real data-dir.
+		with mock.patch.object(log_utils, "setup_logging"), mock.patch.object(check_selectors, "run_lock"):
 			with self.assertLogs("browser", logging.ERROR) as logs:
 				self.assertEqual(check_selectors.main(), 2)
 
@@ -270,6 +271,24 @@ class TestPathsIgnoreTheWorkingDirectory(unittest.TestCase):
 		self.assertEqual(os.path.realpath(metadata), os.path.join(REPO_ROOT, "visual_search.json"))
 		self.assertEqual(nouns, "True")
 		self.assertEqual(queries, "3")
+
+
+class TestVisualSearchImagePath(unittest.TestCase):
+	"""The upload image is configurable without editing source."""
+
+	def test_the_env_var_overrides_the_repo_default(self):
+		with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as cwd:
+			image = str(Path(folder) / "mine.jpg")
+			result = subprocess.run(
+				[sys.executable, "-c", "import rewards_tasks; print(rewards_tasks.VISUAL_SEARCH_IMAGE_PATH)"],
+				cwd=cwd,
+				env={**os.environ, "PYTHONPATH": os.path.abspath(SRC), "VISUAL_SEARCH_IMAGE_PATH": image},
+				capture_output=True,
+				text=True,
+			)
+
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertEqual(result.stdout.strip(), image)
 
 
 if __name__ == "__main__":
