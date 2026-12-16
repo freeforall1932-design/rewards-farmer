@@ -40,6 +40,7 @@ one per numbered fix, or group as `fix: onboarding/platform fixes` (A1–A4) +
    guards. Fallback if the first PR run is red is written into the workflow comment
    (scope to `test_desktop_utils` + `test_run_lock` + `test_file_replace` + `test_edge_startup`
    + `test_signin`, do NOT silently revert to one file).
+   First real run on PR #1: **green** (Windows job 1 m 12 s).
 5. **C2 — query backend tests + two robustness fixes (found by them).**
    - New `tests/test_query_sources.py` (25), `tests/test_queries.py` (9),
      `tests/test_llm_utils.py` (23): hermetic, all network patched at the
