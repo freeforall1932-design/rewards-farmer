@@ -210,9 +210,11 @@ def main(unattended: bool = False, plan: RunPlan | None = None) -> int:
 			result = "failed"
 		elif _plan.check_only:
 			result = "checked"
-		elif stats["accounts_decided_no"] and not stats["accounts_ran"] and not any(stats[key] for key in ("task_fail", "browser_failed", "account_error")):
+		elif stats["accounts_decided_no"] and not stats["accounts_ran"] and not any(stats[key] for key in ("task_fail", "risk_stop", "browser_failed", "account_error")):
 			result = "skipped"
-		elif any(stats[key] for key in ("task_fail", "browser_failed", "account_error")):
+		# risk_stop counts as partial: the run ended early on purpose, and a
+		# scheduler reading runs/*.jsonl must not see that as a clean run.
+		elif any(stats[key] for key in ("task_fail", "risk_stop", "browser_failed", "account_error")):
 			result = "partial"
 		else:
 			result = "ok"

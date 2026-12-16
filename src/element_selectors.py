@@ -680,6 +680,65 @@ return (
 		raise NoSuchElementException("sidebar has no " + "/".join(labels) + " control; shown labels: " + ", ".join(dict.fromkeys(seen)))
 
 	# ------------------------------------------------------------------
+	# risk indicators between searches
+	# ------------------------------------------------------------------
+
+	# Distinctive phrases only. The check runs on a results page, so a
+	# generic word ("challenge", "verify") would match the searched query
+	# itself in the results and stop a healthy run. A false positive costs
+	# the rest of today's searches (picked up tomorrow); a false negative
+	# keeps today's behaviour, so the list errs on the distinctive side.
+	UNUSUAL_ACTIVITY_PHRASES = (
+		"unusual activity",
+		"unusual traffic",
+		"are you a robot",
+		"verify you are human",
+		"confirm you are human",
+		"suspicious activity",
+		"automated queries",
+	)
+
+	# Path segments only: the query string is excluded on purpose, because
+	# searching for the word "captcha" must not read as hitting a captcha.
+	UNUSUAL_ACTIVITY_PATH_MARKERS = ("captcha", "challenge", "checkpoint")
+
+	def unusual_activity_warning(self) -> str | None:
+		"""A risk indicator on the current page, or None. Never raises.
+
+		Called between searches, where an exception would be read as a
+		search failure: every lookup failure is treated as "no indicator",
+		in both directions.
+		"""
+		try:
+			path = urlsplit(getattr(self.driver, "current_url", "") or "").path.lower()
+			for marker in self.UNUSUAL_ACTIVITY_PATH_MARKERS:
+				if marker in path:
+					return f"url path {marker!r}"
+		except Exception:
+			pass
+
+		try:
+			iframes = self.driver.find_elements(
+				By.CSS_SELECTOR,
+				'iframe[src*="captcha"], iframe[src*="recaptcha"], iframe[src*="challenge"]',
+			)
+			if any(frame.is_displayed() for frame in iframes):
+				return "captcha iframe"
+		except Exception:
+			pass
+
+		try:
+			text = (self.driver.find_element(By.TAG_NAME, "body").text or "").lower()
+		except Exception:
+			return None
+
+		for phrase in self.UNUSUAL_ACTIVITY_PHRASES:
+			if phrase in text:
+				return phrase
+
+		return None
+
+	# ------------------------------------------------------------------
 	# bing search page
 	# ------------------------------------------------------------------
 

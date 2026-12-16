@@ -68,7 +68,7 @@ class Recorder:
 	def __init__(self, run_id, directory):
 		self.run_id = run_id
 		self.path = str(Path(directory) / (run_id + ".jsonl"))
-		self.stats = dict.fromkeys(("task_fail", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
+		self.stats = dict.fromkeys(("task_fail", "risk_stop", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
 		self._mutex = threading.RLock()
 		self._start = time.monotonic()
 		self._stream = None
@@ -102,6 +102,8 @@ class Recorder:
 				fields["account"] = None
 			if type == "task_end" and fields.get("outcome") == "fail":
 				self.stats["task_fail"] += 1
+			elif type == "task_end" and fields.get("outcome") == "risk_stop":
+				self.stats["risk_stop"] += 1
 			elif type == "browser_failed":
 				self.stats["browser_failed"] += 1
 			elif type == "account_end":

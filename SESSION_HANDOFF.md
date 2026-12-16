@@ -109,18 +109,20 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
   versions back by re-running with `--no-update` semantics or abandon (b) and keep the Dockerfile
   comment honest instead.
 
-### C3. Search pacing & risk controls (highest value, **blocked on a user decision**)
-- **Files:** `src/rewards_tasks.py` (`run_search_batch` sleep ~line 737, `complete_required_searches`),
-  `.env.example`, README.
-- **Problem:** 5.5–7.5 s between searches, back-to-back to quota — the most aggressive pacing in
-  the peer set; no unusual-activity banner detection; upstream #137 is about bans.
-- **Proposed:** `SEARCH_INTERVAL_MIN/MAX` env (proposal: default 20–40 s), round cooldown,
-  banner check per round in `complete_required_searches` → stop with a distinct `task_end` outcome.
-- **Decision needed from the user:** slower safe default (changes existing users' run times) vs
-  keep current numbers as default and only ship the env knobs + banner detection
-  (the "if wrong" fallback — safe, no behaviour change).
-- **Verify:** live run, timestamps between searches in the log; banner branch unit-tested with a
-  FakeDriver fixture.
+### C3. Search pacing & risk controls — **DONE (2026-12-15, user-approved safe defaults)**
+- **Files:** `src/rewards_tasks.py` (`run_search_batch`, `complete_required_searches`,
+  `search_interval`, `UnusualActivityDetected`), `src/element_selectors.py`
+  (`unusual_activity_warning`, `UNUSUAL_ACTIVITY_*`), `src/run_record.py`, `src/main.py`,
+  `tests/test_search_pacing.py` (17 tests), `.env.example`, README.
+- **Shipped:** default pacing 20–40 s jittered (`SEARCH_INTERVAL_MIN/MAX`, floor 1 s, inverted
+  bounds swapped, unusable values warn + fall back to defaults); `SEARCH_ROUND_COOLDOWN_SECONDS`
+  (default 30 s, 0 disables, skipped after the last round); challenge-page detection via URL path
+  markers + captcha iframe + distinctive body phrases (query string excluded so searching "captcha"
+  ≠ hit) → `[STOP]`, outcome `risk_stop` in `runs/`, counted in stats, run result `partial`,
+  remaining tasks keep running.
+- **Verified:** 535 tests green (17 new), ruff gate clean. **Live verification pending:** run
+  against Bing and check logged timestamps + behaviour on a real banner (no safe way to trigger a
+  real challenge page) — see table row 18.
 
 ### C4. Fail fast when signed out (high value, medium confidence)
 - **Files:** `src/rewards_tasks.py` `verify_signed_in_state` (~line 134), `src/main.py`, README
@@ -184,7 +186,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | # | File(s) | Finding | Status |
 | --- | --- | --- | --- |
 | 1 | `.env.example` | live placeholders + duplicate keys crash copy-and-run | DONE (A1) |
-| 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | C3 (needs decision) |
+| 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | DONE (C3, live check B11) |
 | 3 | `src/rewards_tasks.py:730` | `Keys.CONTROL` select-all broken on macOS | DONE (A2, verify B) |
 | 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | C4 |
 | 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
@@ -202,6 +204,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 15 | `src/main.py:24-26`, `src/quest_steps.py:51` | module globals + private ContextVar reach-in | C8 |
 | 16 | `docker-compose.yml`, `Dockerfile` | implicit `REWARDS_ACCOUNTS`; root user | PARTIAL (A9 compose; non-root in C7r/C8) |
 | 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | C7r `--strict` (optional) |
+| 18 | C3 pacing + banner detection | new 20–40 s pacing and risk stop are unit-tested only | LIVE CHECK pending: timestamps between searches in a real run; banner branch against a challenge page (cannot be triggered safely on demand) |
 
 ## E. Peer takeaways worth stealing (one line each)
 

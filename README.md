@@ -17,6 +17,7 @@ A Windows desktop app built on this farmer, with setup, run history and a schedu
 - [Logging](#logging)
 - [Running tests](#running-tests)
 - [Exit codes](#exit-codes)
+- [Search pacing and risk checks](#search-pacing-and-risk-checks)
 - [Conditional runs and records](#conditional-runs-and-records)
 - [Windows Virtual Desktop (Windows only)](#windows-virtual-desktop-windows-only)
 
@@ -290,6 +291,20 @@ CI runs the full suite on both Ubuntu and Windows.
 | 2 | configuration error, such as an unusable `REWARDS_ACCOUNTS` entry |
 | 3 | another run holds the profile lock |
 | 130 | interrupted with Ctrl-C |
+
+## Search pacing and risk checks
+
+Searches are paced to look nothing like a script hammering the page: every query waits a jittered **20–40 seconds** (the recommended default), and each round of the quota loop is followed by a 30-second cooldown on top of the points re-read. The previous fixed 5.5–7.5 s gap was the most aggressive pacing in this project's peer set — comparable tools baseline at 30 s with jitter and warn against anything under 10 s.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SEARCH_INTERVAL_MIN` | `20` | lowest seconds between two searches |
+| `SEARCH_INTERVAL_MAX` | `40` | highest seconds between two searches |
+| `SEARCH_ROUND_COOLDOWN_SECONDS` | `30` | pause between rounds of the quota loop (`0` disables) |
+
+Values are validated: an unusable value warns and falls back to the default instead of failing the run, values below 1 s are raised to 1 s, and a max below the min is swapped. Slower runs cost a few minutes of an unattended session and remove most of the detection surface.
+
+Between searches the bot also checks for a risk indicator — a challenge URL path, a captcha iframe, or a distinctive warning phrase in the page ("unusual activity", "are you a robot", …). The phrase list deliberately excludes generic words like "challenge" or "verify", because searching for such a word must not read as hitting a challenge. If an indicator appears, the search task stops early with a `[STOP]` line and a `risk_stop` outcome in `runs/` (counted as `partial`, not `ok`); the remaining tasks still run, and the next run picks the quota back up.
 
 ## Conditional runs and records
 

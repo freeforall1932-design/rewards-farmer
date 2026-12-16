@@ -476,7 +476,12 @@ class ProgressInsideTasks(unittest.TestCase):
 		tasks = make_tasks()
 
 		tasks.driver = types.SimpleNamespace(current_window_handle="main", get=lambda url: None)
-		tasks.elements = types.SimpleNamespace(**elements)
+		# unusual_activity_warning is called on every search landing; the
+		# fake models "clean page" unless a test overrides it below.
+		tasks.elements = types.SimpleNamespace(
+			unusual_activity_warning=lambda: None,
+			**elements,
+		)
 		tasks.tab_utils = types.SimpleNamespace(
 			close_all_other_tabs=lambda exceptions=None: None,
 			switch_to_other_tab=lambda: None,

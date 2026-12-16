@@ -1,5 +1,6 @@
 import logging
 import log_utils
+import math
 import os
 import random
 import sys
@@ -24,6 +25,54 @@ from constants import REPO_ROOT
 # The upload target for the visual search task. Override with the
 # VISUAL_SEARCH_IMAGE_PATH environment variable instead of editing this.
 VISUAL_SEARCH_IMAGE_PATH = os.environ.get("VISUAL_SEARCH_IMAGE_PATH") or os.path.join(REPO_ROOT, "visual_search.jpg")
+
+# Search pacing. The old fixed 5.5-7.5s gap was the most aggressive pacing
+# in the peer set: peers warn against anything under 10s, baseline at 30s
+# with jitter, and pause every 10 searches. Slower costs a few minutes of
+# an unattended run and removes most of the detection surface.
+SEARCH_INTERVAL_MIN_DEFAULT = 20.0
+SEARCH_INTERVAL_MAX_DEFAULT = 40.0
+SEARCH_ROUND_COOLDOWN_DEFAULT = 30.0
+
+
+def _env_seconds(name: str, default: float) -> float:
+	"""A non-negative finite float from the environment, or the default.
+
+	A typo in a schedule-critical variable must not take the run down:
+	unusable values warn and fall back rather than raising.
+	"""
+	raw = os.environ.get(name, "").strip()
+
+	if not raw:
+		return default
+
+	try:
+		value = float(raw)
+	except ValueError:
+		value = math.nan
+
+	if not math.isfinite(value) or value < 0:
+		logger.warning("Invalid %s=%r; using %s seconds", name, raw, default)
+		return default
+
+	return value
+
+
+def search_interval() -> float:
+	"""Seconds to wait after each search, jittered between min and max.
+
+	Defaults to 20-40s (recommended; see README "Search pacing"). Values
+	below 1s are raised to 1s so no configuration can reintroduce a
+	zero-delay loop, and a max below the min is swapped rather than
+	rejected.
+	"""
+	low = max(_env_seconds("SEARCH_INTERVAL_MIN", SEARCH_INTERVAL_MIN_DEFAULT), 1.0)
+	high = max(_env_seconds("SEARCH_INTERVAL_MAX", SEARCH_INTERVAL_MAX_DEFAULT), 1.0)
+
+	if high < low:
+		low, high = high, low
+
+	return random.uniform(low, high)
 
 TASKS = (
 	("daily_set", "Bing daily set", "complete_bing_daily_set"),
@@ -51,6 +100,16 @@ class ElementNeverAppeared(TimeoutException):
 	Subclassed from TimeoutException so the handlers that already wait on a
 	control being absent, claim_bonus_points and complete_bing_daily_set, keep
 	working unchanged.
+	"""
+
+
+class UnusualActivityDetected(Exception):
+	"""A risk indicator appeared between searches.
+
+	Not a task failure: stopping is the correct action, so it gets its own
+	type and a [STOP] report rather than a [FAIL] that reads as the bot
+	breaking. Carries the indicator that triggered it for the log line and
+	the run record.
 	"""
 
 
@@ -553,6 +612,14 @@ class RewardsTaskUtils:
 			if points_earned >= max_pts:
 				break
 
+			# Breathing room between rounds. The points breakdown read that
+			# ends each round already takes a few seconds; this adds a real
+			# pause so a multi-round quota never runs as one continuous burst.
+			if round_number > 1:
+				cooldown = _env_seconds("SEARCH_ROUND_COOLDOWN_SECONDS", SEARCH_ROUND_COOLDOWN_DEFAULT)
+				if cooldown > 0:
+					time.sleep(cooldown)
+
 			# Assume the lower known rate so a round never overshoots by much.
 			searches = max(1, (max_pts - points_earned) // 3)
 
@@ -721,6 +788,11 @@ class RewardsTaskUtils:
 
 		self.wait_for_element(self.elements.get_bing_search_bar)
 
+		# Checked on landing and after every search: a challenge page is
+		# cheapest to stop at, and pushing through it is exactly what an
+		# automated-looking session would do.
+		self._raise_if_risk_indicator()
+
 		sent_here = 0
 
 		for i, query in enumerate(
@@ -740,12 +812,20 @@ class RewardsTaskUtils:
 			self._searches_sent = sent
 			self.progress = f"sent {sent} {'search' if sent == 1 else 'searches'}"
 
-			time.sleep(random.uniform(5.5, 7.5))
+			time.sleep(search_interval())
+			self._raise_if_risk_indicator()
 
 		self.driver.get(REWARDS_HOME_URL)
 		self.tab_utils.ensure_focus()
 
 		return sent_here
+
+	def _raise_if_risk_indicator(self):
+		"""Stop the search task the moment a challenge shows up."""
+		indicator = self.elements.unusual_activity_warning()
+
+		if indicator:
+			raise UnusualActivityDetected(indicator)
 
 	def restore_main_tab(self):
 		"""Close the stray tabs, keeping the one the tasks work in.
@@ -829,6 +909,15 @@ class RewardsTaskUtils:
 				getattr(self, method)()
 				logger.info("[OK] %s", name)
 				completed = True
+			except UnusualActivityDetected as exc:
+				# Stopping is the safe action, not a failure of the task.
+				# Its own outcome lets a scheduled run tell "we protected
+				# the account" apart from "we broke".
+				outcome = "risk_stop"
+				reason = f"unusual-activity indicator ({exc}); stopped early to protect the account"
+				if self.progress:
+					reason = f"{self.progress}; {reason}"
+				logger.warning("[STOP] %s: %s", name, reason)
 			except Exception as exc:
 				tag, reason = task_failure_report(exc, self.progress)
 				outcome = "skip" if tag == "SKIP" else "fail"
