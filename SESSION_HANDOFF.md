@@ -2,6 +2,8 @@
 
 Branch: `arena/230fe655-rewards-farmer` (base `6d00593` of `main`)
 Last full test run: **518 tests, 31 skipped, OK (~22 s)** — `python -m unittest discover -s tests`
+PR: **#1** (`arena/230fe655-rewards-farmer` → `main`) — CI green on both workflows (see B for what
+that already verified; the rest of B still needs a Mac / a clean machine / a Compose host).
 Lint gate: `ruff check --select E9,F63,F7,F82 src tests` — clean (full default rule set still has
 230 pre-existing findings, 99 auto-fixable — follow-up, not a gate).
 Review basis: full read of `src/` + `tests/` + CI + Docker + README, compared against
@@ -80,7 +82,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 
 | What | How | Where it fails if wrong |
 | --- | --- | --- |
-| Windows CI full suite (A4) | open a PR from this branch (`pull_request` triggers) | triage failing file; apply the workflow-comment fallback |
+| ~~Windows CI full suite (A4)~~ | ✅ **verified on PR #1**: both jobs pass — Ubuntu 49 s (incl. ruff gate), Windows full suite 1 m 12 s | — |
 | macOS select-all (A2) | one real run on a Mac; Bing history must show single clean queries | fallback in A2: triple-click + BACKSPACE clear instead of select-all |
 | `.env.example` copy-safety (A1) | `cp .env.example .env && python src/main.py --check-only` | should reach Edge, not an OSError trace |
 | compose env wiring (A9) | `docker compose config` on a machine with Compose; then `REWARDS_ACCOUNTS=x docker compose run --rm rewards-farmer` must land in the container | if pass-through was never the issue, the explicit mapping is still harmless |
