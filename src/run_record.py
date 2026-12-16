@@ -68,7 +68,7 @@ class Recorder:
 	def __init__(self, run_id, directory):
 		self.run_id = run_id
 		self.path = str(Path(directory) / (run_id + ".jsonl"))
-		self.stats = dict.fromkeys(("task_fail", "risk_stop", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
+		self.stats = dict.fromkeys(("task_fail", "risk_stop", "signed_out", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
 		self._mutex = threading.RLock()
 		self._start = time.monotonic()
 		self._stream = None
@@ -110,6 +110,7 @@ class Recorder:
 				self.stats["accounts_started"] += int(bool(fields.get("started")))
 				self.stats["accounts_ran"] += int(bool(fields.get("ran_tasks")))
 				self.stats["account_error"] += int(fields.get("error_code") == "error")
+				self.stats["signed_out"] += int(fields.get("error_code") == "signed_out")
 			elif type == "decision" and fields.get("should_run") is False:
 				self.stats["accounts_decided_no"] += 1
 			if self._disabled:

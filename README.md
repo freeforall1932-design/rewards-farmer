@@ -290,7 +290,10 @@ CI runs the full suite on both Ubuntu and Windows.
 | 1 | no account ran (browser would not start, or every account errored) |
 | 2 | configuration error, such as an unusable `REWARDS_ACCOUNTS` entry |
 | 3 | another run holds the profile lock |
+| 4 | no account ran because at least one profile is signed out — sign in once on rewards.bing.com in that Edge profile; retrying without that will not help |
 | 130 | interrupted with Ctrl-C |
+
+A signed-out profile is detected before any task runs (and again before each task, in case the session dies mid-run) and stops only that account with a `[STOP]` line; the remaining accounts keep going. When some accounts ran and one needed a sign-in, the run result is `partial`; when none ran for that reason, the result is `signed_out`.
 
 ## Search pacing and risk checks
 

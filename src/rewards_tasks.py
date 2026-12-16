@@ -6,6 +6,7 @@ import random
 import sys
 import time
 from typing import Callable
+from urllib.parse import urlsplit
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -113,6 +114,38 @@ class UnusualActivityDetected(Exception):
 	"""
 
 
+class SignedOutError(Exception):
+	"""The profile is not signed in to Microsoft Rewards.
+
+	Raised instead of warning once and letting every task fail in turn: a
+	signed-out profile is an account-level stop with one fix (sign in once),
+	not a stream of task failures. The message carries that fix for the log
+	line, the run record and the operator.
+	"""
+
+
+def signed_out_location(url: str) -> str | None:
+	"""The sign-in host or path the URL points at, or None.
+
+	Host- and path-based on purpose. A substring test on the whole URL
+	would read a search for "signup" as being signed out, and this check
+	stands between a healthy run and a stopped account, so a false positive
+	costs the run while a false negative only costs what it did before.
+	"""
+	try:
+		parts = urlsplit(url.lower())
+	except ValueError:
+		return None
+	host = parts.hostname or ""
+	if host == "login.live.com" or host.endswith(".login.live.com"):
+		return "login.live.com"
+	if host == "account.microsoft.com" or host.endswith(".account.microsoft.com"):
+		return "account.microsoft.com"
+	if "signup" in parts.path:
+		return "signup"
+	return None
+
+
 def task_failure_report(exc: BaseException, progress: str | None = None) -> tuple[str, str]:
 	"""The tag and the reason a failed task is reported with.
 
@@ -193,14 +226,42 @@ class RewardsTaskUtils:
 		self.verify_signed_in_state()
 
 	def verify_signed_in_state(self):
+		"""Stop the account immediately when the profile is signed out.
+
+		This used to warn and carry on, which meant every task failed in
+		turn and the run read as broken rather than as needing a login.
+		"""
 		try:
 			time.sleep(2)
-			url = self.driver.current_url.lower()
-			if "login.live.com" in url or "account.microsoft.com" in url or "signup" in url:
-				logger.warning("Microsoft Rewards is NOT signed in on rewards.bing.com for this profile!")
-				logger.warning("Please sign in once on rewards.bing.com in this Edge profile window.")
+			location = signed_out_location(self.driver.current_url)
+		except SignedOutError:
+			raise
 		except Exception:
-			pass
+			return
+		if location:
+			raise SignedOutError(
+				f"not signed in on rewards.bing.com (the page is on {location}); "
+				"sign in once on rewards.bing.com in this Edge profile window"
+			)
+
+	def _raise_if_signed_out(self):
+		"""Stop the account if the page has ended up on a sign-in host.
+
+		Called before each task: a session that dies between tasks would
+		otherwise fail every remaining task in turn. Drivers that cannot
+		answer (a fake, or a browser that already died) report their own
+		failure elsewhere, so they read as "still signed in".
+		"""
+		try:
+			url = self.driver.current_url
+		except Exception:
+			return
+		location = signed_out_location(url)
+		if location:
+			raise SignedOutError(
+				f"the session ended up on {location} mid-run; "
+				"sign in once on rewards.bing.com in this Edge profile window"
+			)
 
 	def dismiss_cookie_consent(self, timeout: int = 3) -> bool:
 		"""Accept the cookie consent prompt if one shows up. Never raises.
@@ -893,6 +954,7 @@ class RewardsTaskUtils:
 		for task_id, name, method in TASKS:
 			if only is not None and task_id not in only:
 				continue
+			self._raise_if_signed_out()
 			began = time.monotonic()
 			run_record.emit("task_start", task=task_id, name=name)
 			outcome, reason = "ok", None
@@ -909,6 +971,11 @@ class RewardsTaskUtils:
 				getattr(self, method)()
 				logger.info("[OK] %s", name)
 				completed = True
+			except SignedOutError:
+				# Account-level stop: the caller reports it with its own
+				# [STOP] and error code. Folding it into the per-task report
+				# would read as a broken task rather than a missing login.
+				raise
 			except UnusualActivityDetected as exc:
 				# Stopping is the safe action, not a failure of the task.
 				# Its own outcome lets a scheduled run tell "we protected

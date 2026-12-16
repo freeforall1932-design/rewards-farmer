@@ -124,15 +124,27 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
   against Bing and check logged timestamps + behaviour on a real banner (no safe way to trigger a
   real challenge page) — see table row 18.
 
-### C4. Fail fast when signed out (high value, medium confidence)
-- **Files:** `src/rewards_tasks.py` `verify_signed_in_state` (~line 134), `src/main.py`, README
-  exit-code table (extend with 4).
-- **Proposed:** raise `SignedOutError` only for `login.live.com` (strong signal; keep
-  `account.microsoft.com`/`signup` as warnings); `account_end` gets `error_code="signed_out"`;
-  exit 4 when *all* accounts ended signed out.
-- **Verify:** FakeDriver unit test (pattern: `tests/test_task_outcomes.py`) + one real signed-out run.
-- **If wrong (false positives abort good runs):** gate behind `--unattended`, or require the URL
-  check to hold twice 5 s apart.
+### C4. Fail fast when signed out — **DONE (2026-12-15)**
+- **Files:** `src/rewards_tasks.py` (`SignedOutError`, `signed_out_location`,
+  `verify_signed_in_state`, `_raise_if_signed_out`, guard + re-raise in `complete_all_tasks`),
+  `src/main.py` (state-path raise, `[STOP]` handler, exit 4 / results), `src/run_record.py`
+  (`signed_out` stat), `tests/test_signed_out.py` (12 tests), 2 tests in `tests/test_main_plan.py`,
+  README exit-code table.
+- **Shipped (vs proposal):** the original plan raised only for `login.live.com` out of
+  substring-matching fear; the helper now matches **host and path only**, which is the stronger
+  signal the proposal wanted — `account.microsoft.com` as the page's host and `/signup` as its
+  path cannot be produced by a search query, and a test pins that (`q=signup` reads clean).
+  Three stop points: constructor (before any task), before each task (session died mid-run), and
+  the pre-run `rewards_state` `signed_out` code (which used to skip as "unreadable" → exit 0).
+  `--check-only` still records the state and exits 0 — probing is not a run.
+- **Exit rule (documented):** nothing ran **and** ≥1 account signed out → exit 4, result
+  `signed_out`; some ran → result `partial`, exit 0; otherwise unchanged (1). `account_end`
+  carries `error_code="signed_out"` and `runs/` stats count `signed_out` separately from
+  `account_error`.
+- **Verified:** 549 tests green (+14), ruff gate clean. **Live check pending:** one real
+  signed-out run against Edge (row 19) — the URL/state detection itself is covered by tests.
+- **If wrong (false positives abort good runs):** narrow `signed_out_location` to
+  `login.live.com` only, or require the URL to hold twice 5 s apart before raising.
 
 ### C5r. Profile lock remainder (medium value, high confidence for init-config)
 - **Files:** `src/init-config.py` (both sign-in loops), optionally `src/signin.py`.
@@ -188,7 +200,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 1 | `.env.example` | live placeholders + duplicate keys crash copy-and-run | DONE (A1) |
 | 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | DONE (C3, live check B11) |
 | 3 | `src/rewards_tasks.py:730` | `Keys.CONTROL` select-all broken on macOS | DONE (A2, verify B) |
-| 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | C4 |
+| 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | DONE (C4, live check row 19) |
 | 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
 | 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | C5r |
 | 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | C7r |
@@ -205,6 +217,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 16 | `docker-compose.yml`, `Dockerfile` | implicit `REWARDS_ACCOUNTS`; root user | PARTIAL (A9 compose; non-root in C7r/C8) |
 | 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | C7r `--strict` (optional) |
 | 18 | C3 pacing + banner detection | new 20–40 s pacing and risk stop are unit-tested only | LIVE CHECK pending: timestamps between searches in a real run; banner branch against a challenge page (cannot be triggered safely on demand) |
+| 19 | C4 signed-out stops | three stop points + exit 4 are unit-tested only | LIVE CHECK pending: run once against a profile signed out of rewards.bing.com; expect `[STOP]` before any task and exit 4 |
 
 ## E. Peer takeaways worth stealing (one line each)
 

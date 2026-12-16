@@ -183,6 +183,24 @@ class MainRecordTests(unittest.TestCase):
 		self.driver.set_script_timeout.assert_called_once_with(30)
 		self.driver.quit.assert_called_once()
 
+	def test_signed_out_state_stops_before_tasks_with_exit_four(self):
+		# A sign-in wall outranks the points decision: without this the run
+		# skipped as "unreadable" (exit 0) or ran and failed every task.
+		self.reader.return_value = rewards_state.RewardsState(unreadable="signed_out")
+		self.assertEqual(main.main(True, main.RunPlan(read_state=True)), 4)
+		events = self.events()
+		self.assertEqual(events[-1]["result"], "signed_out")
+		self.assertEqual(events[-1]["exit_code"], 4)
+		self.factory.assert_not_called()
+		account_end = next(event for event in events if event["type"] == "account_end")
+		self.assertEqual(account_end["error_code"], "signed_out")
+
+	def test_signed_out_state_stops_an_only_if_open_run_too(self):
+		self.reader.return_value = rewards_state.RewardsState(unreadable="signed_out")
+		self.assertEqual(main.main(True, main.RunPlan(only_if_open=True)), 4)
+		self.assertEqual(self.events()[-1]["result"], "signed_out")
+		self.factory.assert_not_called()
+
 	def test_state_before_task_creation_and_after_headers_clear(self):
 		calls = []
 		def read(*args, **kwargs):
