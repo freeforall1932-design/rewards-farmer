@@ -99,15 +99,30 @@ def wikipedia_topics(days_ago: int = 1) -> list[str]:
 	except json.JSONDecodeError:
 		return []
 
-	articles = payload.get("mostread", {}).get("articles", [])
-	titles = [a.get("titles", {}).get("normalized", "") for a in articles]
+	# A JSON body of the wrong shape (an error array, a string, nested
+	# non-objects) must not raise: every source here degrades rather than
+	# raising, and an exception would take the whole search task down.
+	if not isinstance(payload, dict):
+		return []
+
+	mostread = payload.get("mostread")
+	articles = mostread.get("articles") if isinstance(mostread, dict) else None
+
+	titles = []
+	for article in articles if isinstance(articles, list) else []:
+		if not isinstance(article, dict):
+			continue
+		inner = article.get("titles")
+		normalized = inner.get("normalized") if isinstance(inner, dict) else None
+		if isinstance(normalized, str):
+			titles.append(normalized)
 
 	# Wikipedia's own chrome outranks real topics most days.
 	skipped = ("Main Page", "Special:", "Wikipedia:", "Portal:")
 
 	return [
-		_clean(t) for t in titles
-		if t and not t.startswith(skipped) and _clean(t)
+		cleaned for t in titles
+		if not t.startswith(skipped) and (cleaned := _clean(t))
 	]
 
 
@@ -126,11 +141,12 @@ def suggestions(seed: str) -> list[str]:
 	except json.JSONDecodeError:
 		return []
 
-	# Opensearch shape: [term, [suggestions], ...]
+	# Opensearch shape: [term, [suggestions], ...]. Non-string entries are
+	# dropped rather than passed to _clean, which would raise on them.
 	if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
 		return []
 
-	return [_clean(s) for s in payload[1] if _clean(s)]
+	return [_clean(s) for s in payload[1] if isinstance(s, str) and _clean(s)]
 
 
 def wordlist_queries(count: int) -> list[str]:

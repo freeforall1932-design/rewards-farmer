@@ -4,7 +4,6 @@ from typing import Generator
 import logging
 import random
 import requests
-import os
 from constants import REPO_ROOT
 
 logger = logging.getLogger(__name__)
@@ -189,10 +188,13 @@ def get_related_search_queries(seed_word: str, num_queries: int=20) -> Generator
 		yield f"{seed_word} {noun1} {noun2}".lower()
 
 
-NOUNS = [
-	noun.strip().lower() for noun in open(os.path.join(REPO_ROOT, "nouns.txt"), "r", encoding="utf-8").read().splitlines()
-	if len(noun.strip()) >= 3
-]
+# Read once at import, with a real `with` so the handle cannot outlive this
+# module (a bare open() here leaked a ResourceWarning on every test run).
+with open(os.path.join(REPO_ROOT, "nouns.txt"), "r", encoding="utf-8") as _nouns_file:
+	NOUNS = [
+		noun.strip().lower() for noun in _nouns_file.read().splitlines()
+		if len(noun.strip()) >= 3
+	]
 
 
 def get_random_noun() -> str:

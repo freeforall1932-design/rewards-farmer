@@ -2,6 +2,7 @@ import logging
 import log_utils
 import os
 import random
+import sys
 import time
 from typing import Callable
 from selenium import webdriver
@@ -20,7 +21,9 @@ import quest_steps
 
 from constants import REPO_ROOT
 
-VISUAL_SEARCH_IMAGE_PATH = os.path.join(REPO_ROOT, "visual_search.jpg")
+# The upload target for the visual search task. Override with the
+# VISUAL_SEARCH_IMAGE_PATH environment variable instead of editing this.
+VISUAL_SEARCH_IMAGE_PATH = os.environ.get("VISUAL_SEARCH_IMAGE_PATH") or os.path.join(REPO_ROOT, "visual_search.jpg")
 
 TASKS = (
 	("daily_set", "Bing daily set", "complete_bing_daily_set"),
@@ -726,7 +729,11 @@ class RewardsTaskUtils:
 			# Re-find and focus the input after each navigation. Bing can omit its
 			# clear button, and results pages do not keep the input auto-focused.
 			search_box = self.wait_for_element(self.elements.get_bing_search_bar)
-			search_box.send_keys(Keys.CONTROL, "a", Keys.NULL)
+			# Cmd+A selects on macOS; Ctrl+A does not, so on darwin the previous
+			# query stayed in the box and every later search was typed onto the
+			# end of it. Same chord everywhere else.
+			select_all = Keys.COMMAND if sys.platform == "darwin" else Keys.CONTROL
+			search_box.send_keys(select_all, "a", Keys.NULL)
 			self.keyboard.send_keys(f"{query} -noai{Keys.ENTER}")
 			sent_here = i + 1
 			sent = already_sent + sent_here
