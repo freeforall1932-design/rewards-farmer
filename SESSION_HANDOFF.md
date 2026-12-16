@@ -1,0 +1,217 @@
+# Session handoff — review findings & improvement worklist
+
+Branch: `arena/230fe655-rewards-farmer` (base `6d00593` of `main`)
+Last full test run: **518 tests, 31 skipped, OK (~22 s)** — `python -m unittest discover -s tests`
+Lint gate: `ruff check --select E9,F63,F7,F82 src tests` — clean (full default rule set still has
+230 pre-existing findings, 99 auto-fixable — follow-up, not a gate).
+Review basis: full read of `src/` + `tests/` + CI + Docker + README, compared against
+`safarsin/AutoRewarder`, `Hornjin/Microsoft-rewards-dsh`, `cairn-script/Microsoft-Rewards-Bot@ba9082b`,
+`HashCheng/microsoft-rewards-checkin`, LobeHub `3dp-distributed-rewards-automation-agent`, ScriptCat script 7354.
+
+**How to use this file:** section A is done (uncommitted — see note), B is verification,
+C is the ordered worklist (each item carries its own confidence + fallback), D is the condensed
+review index, E is what to steal from peers. When an item in C turns out to be wrong, record the
+correction here instead of deleting the item, so the next session does not re-propose it.
+
+---
+
+## A. Completed (working tree, NOT committed)
+
+The user authorized the work but not committing/pushing/opening PRs. Suggested commits when asked:
+one per numbered fix, or group as `fix: onboarding/platform fixes` (A1–A4) +
+`test: query backend coverage + lock hardening` (A5–A6) + `docs/config: env override, exit codes` (A7–A10).
+
+1. **`.env.example` — made copy-safe.** Was: active `/path/to/...` placeholders (copy-and-run
+   crashed in `log_utils.setup_logging` on the log path, or driver startup on
+   `MSEDGEDRIVER_PATH`), duplicate `QUERY_SOURCE` (llm line 1 / trends line 19), active
+   `REWARDS_BROWSER_TESTS=1`. Now: everything optional commented with a header explaining why;
+   single active `QUERY_SOURCE=trends` (same *effective* value as before, matches Docker default).
+2. **`src/rewards_tasks.py` — macOS select-all.** Was `Keys.CONTROL+"a"` (no selection on darwin →
+   queries appended to the previous one, silently). Now `Keys.COMMAND` on darwin.
+   **Not machine-verified on macOS** → B.
+3. **`src/llm_utils.py` — hygiene.** `NOUNS` bare `open()` leaked a `ResourceWarning` on every
+   import (seen in test output) → `with` block; duplicate `import os` removed.
+   Verified with `-W error::ResourceWarning`.
+4. **`.github/workflows/windows-tests.yml` — full suite on Windows.** Was `-p "test_desktop_utils.py"`
+   only; the Windows-only code (msvcrt/DPAPI/plist) was never CI'd. Pre-checked for portability:
+   browser tests self-skip, golden test normalises CRLF, OS-specific tests carry `skipUnless`
+   guards. Fallback if the first PR run is red is written into the workflow comment
+   (scope to `test_desktop_utils` + `test_run_lock` + `test_file_replace` + `test_edge_startup`
+   + `test_signin`, do NOT silently revert to one file).
+5. **C2 — query backend tests + two robustness fixes (found by them).**
+   - New `tests/test_query_sources.py` (25), `tests/test_queries.py` (9),
+     `tests/test_llm_utils.py` (23): hermetic, all network patched at the
+     `query_sources._fetch` / `requests.post` boundary.
+   - **Bug fixed in `src/query_sources.py`:** `wikipedia_topics` did `payload.get(...)` on a
+     non-dict JSON body (error array/string) → `AttributeError` escaped the module's
+     "degrade rather than raise" contract and could kill a search task; also nested
+     non-objects (`mostread` string, `articles` string, non-dict items) and non-string titles.
+     Now isinstance-guarded end to end.
+   - **Bug fixed in `src/query_sources.py`:** `suggestions` passed non-string opensearch entries
+     to `_clean` → `TypeError`. Now filtered.
+   - Found while writing tests (not bugs, documented by tests): candidates ≤2 chars are dropped
+     by `related_queries` (`len(candidate) > 2`), and `wordlist_queries` returns `random.sample`
+     order (tests must compare as sets).
+6. **C5 (partial) — profile lock in `src/check_selectors.py`.** New `main()` acquires
+   `run_lock.acquire("check_selectors")`, busy → prints a clear message and returns **3**
+   (same code as `main.py`), releases in `finally`; original body moved to `_diagnose()`.
+   Tests: 3 new in `tests/test_check_selectors.py` (busy→3 without starting a browser, release on
+   success, release on raise) + hermetic `run_lock` patches in `run_diagnostic` and in
+   `tests/test_edge_startup.py` so tests never touch the real `data-dir`.
+   **Remainder of C5 (init-config sign-in loops, container `signin.py`) still open → C5r.**
+7. **C7 — `VISUAL_SEARCH_IMAGE_PATH` env override** (`src/rewards_tasks.py`), README sentence
+   updated (no longer tells users to edit source), `.env.example` entry, subprocess test added to
+   `tests/test_edge_startup.py`.
+8. **C7 — README: "Running tests" + "Exit codes" sections** (+TOC entries). Exit codes documented
+   as observed: 0 = at least one account ran (task failures live in `runs/`, not the exit code),
+   1 = none ran, 2 = config error, 3 = lock busy, 130 = Ctrl-C.
+9. **C7 — `docker-compose.yml`: `REWARDS_ACCOUNTS: ${REWARDS_ACCOUNTS:-}` declared explicitly on
+   the `rewards-farmer` service** (was only on `signin`), so the README example does not depend on
+   shell pass-through. YAML validated by parse (no docker in this sandbox → B).
+10. **C7 — ruff correctness gate in `.github/workflows/unit-tests.yml`**
+    (`E9,F63,F7,F82` — syntax, undefined names, f-string mistakes, comparisons). Locally clean.
+    Full style clean-up (230 findings) is its own follow-up (C7r).
+
+Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three YAML files parse.
+
+---
+
+## B. Verify (cheap, needs an environment we do not have here)
+
+| What | How | Where it fails if wrong |
+| --- | --- | --- |
+| Windows CI full suite (A4) | open a PR from this branch (`pull_request` triggers) | triage failing file; apply the workflow-comment fallback |
+| macOS select-all (A2) | one real run on a Mac; Bing history must show single clean queries | fallback in A2: triple-click + BACKSPACE clear instead of select-all |
+| `.env.example` copy-safety (A1) | `cp .env.example .env && python src/main.py --check-only` | should reach Edge, not an OSError trace |
+| compose env wiring (A9) | `docker compose config` on a machine with Compose; then `REWARDS_ACCOUNTS=x docker compose run --rm rewards-farmer` must land in the container | if pass-through was never the issue, the explicit mapping is still harmless |
+| check_selectors lock (A6) | start a farmer run, then `python src/check_selectors.py` → must exit 3 with the busy message | if lock is too coarse (e.g. you want diagnostics during a run), fall back to read-only detection via `run_lock.status()` instead of acquiring |
+
+---
+
+## C. Worklist (ordered by value; each item self-contained)
+
+### C1. Dependency hygiene — `pyproject.toml` + `poetry.lock` (medium value, medium confidence)
+- **Files:** `pyproject.toml`, `poetry.lock`; `Dockerfile` header comment is currently false
+  ("carries only what main.py actually reaches: selenium and numpy").
+- **Problem:** `src/mouse_trajectory.py` imports `numpy` (transitive via matplotlib only);
+  `ollama` (line 16) never imported; `matplotlib`, `pygame-ce`, `keyboard`, `pygetwindow` serve
+  only `src/recordpress.py` / `src/visualize_*.py` yet install everywhere.
+- **Proposed:** add `numpy`; remove `ollama`; move the four dev-only packages to a Poetry group.
+  Lock was generated with lock-version 2.1 (Poetry ≥2), so a current Poetry should be
+  format-compatible.
+- **Verify:** `poetry check --lock` → `poetry install` → full suite → `docker compose build` →
+  container starts `python src/main.py --check-only`.
+- **If wrong / churn too big:** split — (a) add numpy only, (b) remove ollama + regroup dev deps
+  as separate commits; never hand-edit the lock; if `poetry lock` re-resolves everything, pin
+  versions back by re-running with `--no-update` semantics or abandon (b) and keep the Dockerfile
+  comment honest instead.
+
+### C3. Search pacing & risk controls (highest value, **blocked on a user decision**)
+- **Files:** `src/rewards_tasks.py` (`run_search_batch` sleep ~line 737, `complete_required_searches`),
+  `.env.example`, README.
+- **Problem:** 5.5–7.5 s between searches, back-to-back to quota — the most aggressive pacing in
+  the peer set; no unusual-activity banner detection; upstream #137 is about bans.
+- **Proposed:** `SEARCH_INTERVAL_MIN/MAX` env (proposal: default 20–40 s), round cooldown,
+  banner check per round in `complete_required_searches` → stop with a distinct `task_end` outcome.
+- **Decision needed from the user:** slower safe default (changes existing users' run times) vs
+  keep current numbers as default and only ship the env knobs + banner detection
+  (the "if wrong" fallback — safe, no behaviour change).
+- **Verify:** live run, timestamps between searches in the log; banner branch unit-tested with a
+  FakeDriver fixture.
+
+### C4. Fail fast when signed out (high value, medium confidence)
+- **Files:** `src/rewards_tasks.py` `verify_signed_in_state` (~line 134), `src/main.py`, README
+  exit-code table (extend with 4).
+- **Proposed:** raise `SignedOutError` only for `login.live.com` (strong signal; keep
+  `account.microsoft.com`/`signup` as warnings); `account_end` gets `error_code="signed_out"`;
+  exit 4 when *all* accounts ended signed out.
+- **Verify:** FakeDriver unit test (pattern: `tests/test_task_outcomes.py`) + one real signed-out run.
+- **If wrong (false positives abort good runs):** gate behind `--unattended`, or require the URL
+  check to hold twice 5 s apart.
+
+### C5r. Profile lock remainder (medium value, high confidence for init-config)
+- **Files:** `src/init-config.py` (both sign-in loops), optionally `src/signin.py`.
+- **Proposed:** acquire `run_lock` once per process before the first sign-in driver, release at
+  end of `manage_accounts()`/`configure_multi_account()`; busy → tell the user a run is active.
+  For `src/signin.py` (container): `run_lock.status()` check → friendly warning is enough
+  (its `_report_profile_refused` already explains an open profile).
+- **Tests:** patch `run_lock` in `tests/test_init_config.py`; add busy-path test.
+- **If wrong:** flock is per open-file-description — keep one fd for the whole process so
+  re-entry cannot deadlock against itself (same-process re-acquire would otherwise block).
+
+### C6. Daily-set poll/quiz: verify live, then implement or classify (needs a live account)
+- **Files:** `src/rewards_tasks.py` `complete_bing_daily_set`, `src/element_selectors.py`.
+- **Order:** (1) capture the DOM of one poll item (`python src/check_selectors.py` + manual pass);
+  (2) if answering is required, add a bounded answer flow after the click; (3) else extend
+  `task_failure_report` with a `MANUAL` tag ("needs a human: poll/quiz") so runs report honestly.
+- **Confidence:** low without captured DOM — that is why it is not done.
+- **If wrong (opening already awards):** record evidence here, close the item, no code change.
+
+### C7r. Small remainders
+- **UA spoof derives from reality** — `src/rewards_tasks.py:107` hardcodes
+  `Chrome/151.0.0.0 … Edg/151.0.0.0`; build from `driver.capabilities["browserVersion"]`
+  (fallback to the constant when absent) or drop the UA override, keep `X-Rewards-Source`.
+  Verify: one live run + header inspection.
+- **Full ruff style pass** — 230 findings, 99 auto-fixable (`ruff check --fix`),19 unsafe.
+  Do as its own commit AFTER the pacing/C4 work so the diff stays reviewable; then widen the CI
+  gate from `E9,F63,F7,F82` to the full default set (or add `F401` etc. incrementally).
+- **`--strict` exit code (optional)** — README now documents that task failures do not affect the
+  exit code (0 = "at least one account ran"). Scheduled runners that want failure signal get
+  `--strict` → non-zero when `stats["task_fail"] > 0`. Small, but changes the CLI contract:
+  document in README + test in `tests/test_main_plan.py` result table style.
+
+### C8. Bigger, deliberately deferred (needs design/user decision)
+- **Mobile search quota** (biggest feature gap; PC+mobile everywhere in the peer set): mobile UA
+  phase on the same profile; needs live verification of how Bing attributes it. Not started —
+  too much uncertainty to code blind.
+- **Notifications** — new `src/notify.py` hooked to `run_record` run_end/task_fail; webhook first.
+- **GUI / scheduler** — coordinate with upstream PRs #119/#124 and
+  `mardausdennis/rewards-farmer-app`; do not build a third one.
+- **`main.py` module globals** (`_plan`, `_account_started`, `_account_ran`) + `quest_steps`
+  reaching into `run_record._account`: refactor to a run-context object +
+  `run_record.current_account()`. Do after this session's tests so coverage cushions it.
+- **Docs pack** — CONTRIBUTING, issue/PR templates (fork currently has issues disabled — decide),
+  screenshots/GIFs, releases/changelog, `docs/troubleshooting.md` built from
+  `src/check_selectors.py` output format.
+
+---
+
+## D. Condensed review index (file → finding), highest value first
+
+| # | File(s) | Finding | Status |
+| --- | --- | --- | --- |
+| 1 | `.env.example` | live placeholders + duplicate keys crash copy-and-run | DONE (A1) |
+| 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | C3 (needs decision) |
+| 3 | `src/rewards_tasks.py:730` | `Keys.CONTROL` select-all broken on macOS | DONE (A2, verify B) |
+| 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | C4 |
+| 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
+| 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | C5r |
+| 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | C7r |
+| 7 | `src/rewards_tasks.py` daily set | no poll/quiz answer flow | C6 (needs live DOM) |
+| 8 | `pyproject.toml` / `poetry.lock` | numpy undeclared, `ollama` unused, dev deps in runtime | C1 |
+| 9 | `.github/workflows/windows-tests.yml` | Windows CI ran one file | DONE (A4, verify B) |
+| 10 | `src/queries.py`, `src/query_sources.py`, `src/llm_utils.py` | no tests | DONE (A5) |
+| 10b | `src/query_sources.py` | non-raise contract broken for odd JSON bodies | DONE (A5) |
+| 11 | `.github/workflows/*` | no lint/format/type/coverage gate | PARTIAL (A10 correctness gate; style + coverage remain) |
+| 12 | `src/llm_utils.py` | leaked file handle + dup import | DONE (A3) |
+| 13 | `README.md` | no Testing/exit-code docs; no CONTRIBUTING/screenshots/releases | PARTIAL (A8; docs pack in C8) |
+| 14 | `src/rewards_tasks.py:23` | visual-search image path required editing source | DONE (A7) |
+| 15 | `src/main.py:24-26`, `src/quest_steps.py:51` | module globals + private ContextVar reach-in | C8 |
+| 16 | `docker-compose.yml`, `Dockerfile` | implicit `REWARDS_ACCOUNTS`; root user | PARTIAL (A9 compose; non-root in C7r/C8) |
+| 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | C7r `--strict` (optional) |
+
+## E. Peer takeaways worth stealing (one line each)
+
+- **AutoRewarder**: mobile searches, packaged installer, stats/history UI over data we already
+  write (`runs/*.jsonl`), lint/mypy/pre-commit + badges.
+- **Hornjin**: captcha/manual-login takeover, notifications (Discord/Telegram/ntfy),
+  per-account proxy, failure diagnostics (screenshot + page dump), cron story, locale files.
+- **cairn@ba9082b**: `docs/` suite (troubleshooting, selectors-reference, scheduler),
+  release automation, redeem-goal/double-points tasks.
+- **HashCheng**: `status`/`test` subcommands, documented exit-code contract, interval risk
+  guidance in the README.
+- **LobeHub MCP agent** (scaffold — design only): rate limiter, query entropy,
+  unusual-activity banner → safe mode, risk scoring; MCP tool surface only if agent-driving is
+  wanted.
+- **ScriptCat 7354**: one-click distribution, multi-region + membership-level awareness,
+  "needs manual" card classification instead of retry/fail, auto-claim of pending points.

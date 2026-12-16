@@ -34,6 +34,15 @@ jobs:
         shell: bash
         run: poetry install --no-interaction
 
+      - name: Lint (correctness rules)
+        shell: bash
+        # Syntax errors, undefined names, broken f-strings and comparison
+        # mistakes only: the style rule set still has pre-existing findings
+        # and is a follow-up, not a gate.
+        run: |
+          python -m pip install ruff
+          ruff check --select E9,F63,F7,F82 src tests
+
       - name: Run unit tests
         shell: bash
         run: |

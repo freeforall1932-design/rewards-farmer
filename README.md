@@ -15,6 +15,8 @@ A Windows desktop app built on this farmer, with setup, run history and a schedu
 - [Running more than one account](#running-more-than-one-account)
 - [Docker](#docker)
 - [Logging](#logging)
+- [Running tests](#running-tests)
+- [Exit codes](#exit-codes)
 - [Conditional runs and records](#conditional-runs-and-records)
 - [Windows Virtual Desktop (Windows only)](#windows-virtual-desktop-windows-only)
 
@@ -103,7 +105,7 @@ For OpenRouter, the code uses the OpenAI-compatible chat completions API at `htt
 
 If the configuration options are not provided, they default to `LLM_PROVIDER=local`, `LOCAL_LLM_BASE_URL=http://localhost:11434/v1`, `LOCAL_LLM_MODEL=gemma4:cloud`, and `OPENROUTER_MODEL=openrouter/free`.
 
-You must also provide an image for the script to upload to complete the visual search task. A helper script is included at `src/random_image_for_visual_search.py` that will download an image from Wikipedia named `visual_search.jpg` into the project root for you. You may also provide an image of your own, just ensure that the absolute path of the image is placed in the `VISUAL_SEARCH_IMAGE_PATH` constant at the top of `rewards_tasks.py`.
+You must also provide an image for the script to upload to complete the visual search task. A helper script is included at `src/random_image_for_visual_search.py` that will download an image from Wikipedia named `visual_search.jpg` into the project root for you. You may also provide an image of your own: set the `VISUAL_SEARCH_IMAGE_PATH` environment variable to its absolute path (the constant of the same name at the top of `rewards_tasks.py` still works if you prefer editing source).
 
 ### Single Profile Setup
 
@@ -262,6 +264,32 @@ REWARDS_FARMER_LOG_LEVEL=DEBUG REWARDS_FARMER_LOG_FILE=run.log python src/main.p
 ```
 
 If you are opening an issue about a crash, running with `REWARDS_FARMER_LOG_LEVEL=DEBUG` and attaching the log is the most useful thing you can include.
+
+## Running tests
+
+The unit suite runs without a browser or a network connection:
+
+```sh
+python -m unittest discover -s tests
+```
+
+A smaller group starts a real browser or the container sign-in stack. Those skip by default and only run when you opt in:
+
+```sh
+REWARDS_BROWSER_TESTS=1 python -m unittest discover -s tests
+```
+
+CI runs the full suite on both Ubuntu and Windows.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | at least one account ran; per-task failures are recorded in `runs/`, not in the exit code |
+| 1 | no account ran (browser would not start, or every account errored) |
+| 2 | configuration error, such as an unusable `REWARDS_ACCOUNTS` entry |
+| 3 | another run holds the profile lock |
+| 130 | interrupted with Ctrl-C |
 
 ## Conditional runs and records
 

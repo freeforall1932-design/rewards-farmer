@@ -29,6 +29,10 @@ services:
       #   QUERY_SOURCE=llm OLLAMA_HOST=host.docker.internal:11434 docker compose run --rm rewards-farmer
       QUERY_SOURCE: ${QUERY_SOURCE:-trends}
       REWARDS_HEADLESS: "1"
+      # Declared here as well as in env_file so the README's
+      #   REWARDS_ACCOUNTS=personal docker compose run --rm rewards-farmer
+      # does not depend on shell-environment pass-through.
+      REWARDS_ACCOUNTS: ${REWARDS_ACCOUNTS:-}
     volumes:
       # Keeps the sign-in across container rebuilds.
       - ./data-dir:/app/data-dir
