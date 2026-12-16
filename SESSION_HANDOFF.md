@@ -172,18 +172,27 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 - **Confidence:** low without captured DOM — that is why it is not done.
 - **If wrong (opening already awards):** record evidence here, close the item, no code change.
 
-### C7r. Small remainders
-- **UA spoof derives from reality** — `src/rewards_tasks.py:107` hardcodes
-  `Chrome/151.0.0.0 … Edg/151.0.0.0`; build from `driver.capabilities["browserVersion"]`
-  (fallback to the constant when absent) or drop the UA override, keep `X-Rewards-Source`.
-  Verify: one live run + header inspection.
-- **Full ruff style pass** — 230 findings, 99 auto-fixable (`ruff check --fix`),19 unsafe.
-  Do as its own commit AFTER the pacing/C4 work so the diff stays reviewable; then widen the CI
-  gate from `E9,F63,F7,F82` to the full default set (or add `F401` etc. incrementally).
-- **`--strict` exit code (optional)** — README now documents that task failures do not affect the
-  exit code (0 = "at least one account ran"). Scheduled runners that want failure signal get
-  `--strict` → non-zero when `stats["task_fail"] > 0`. Small, but changes the CLI contract:
-  document in README + test in `tests/test_main_plan.py` result table style.
+### C7r. Small remainders — **DONE (2026-12-15, two commits: `9477172` then style pass)**
+- **UA from reality:** `rewards_user_agent(capabilities)` builds the desktop UA from
+  `capabilities["browserVersion"]` (Edg = full version, Chrome = major as the constant always
+  did); absent/unparseable → the exact legacy string, test-pinned in `tests/test_user_agent.py`.
+  Wiring: `RewardsTaskUtils.__init__` passes `driver.capabilities`. **Live check pending:**
+  header inspection on a real run (row 21).
+- **`--strict`:** `RunPlan.strict`, CLI flag, exit 1 when `stats["task_fail"] > 0` and the run
+  would otherwise exit 0; recorded result stays `partial` (only the exit code changes). README
+  exit table + flags paragraph; 3 tests + 2 CLI-table rows in `tests/test_main_plan.py`.
+- **Style pass (own commit):** `ruff check --fix` (113 safe fixes: import sorting, UP, F401,
+  F541, PIE, FURB…) plus ~30 manual fixes — including two real B023 loop-closure bindings
+  (`rewards_state` quest lambda, `test_quest_steps`), `raise exc` → `raise`, implicit-Optional,
+  `exit()` → `sys.exit()`, unused-variable/unpack cleanups. **CI gate widened** from
+  `E9,F63,F7,F82` to `E401,E7,E9,F,I,UP,PIE,FURB,PERF` (all verified clean).
+- **Deliberately NOT gated (117 findings, documented for future incremental work):**
+  BLE001 ×64 and S110/S112 ×12 — broad excepts and try/except-pass are the codebase's
+  documented "never raises" contract; B018 ×3 — `driver.title` liveness polls; SIM117 ×28,
+  SIM102 ×3, SIM115 ×3 — cosmetic nesting; FLY002 ×2 — fixtures whose strings carry
+  explanatory comments; TRY004 (ValueError→TypeError would change an observable type),
+  RUF007 (dev-tool zip). E402 excluded because the tests' `sys.path` bootstrap requires
+  imports after it.
 
 ### C8. Bigger, deliberately deferred (needs design/user decision)
 - **Mobile search quota** (biggest feature gap; PC+mobile everywhere in the peer set): mobile UA
@@ -211,22 +220,23 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | DONE (C4, live check row 19) |
 | 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
 | 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | DONE (C5r) |
-| 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | C7r |
+| 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | DONE (C7r, live check row 21) |
 | 7 | `src/rewards_tasks.py` daily set | no poll/quiz answer flow | C6 (needs live DOM) |
 | 8 | `pyproject.toml` / `poetry.lock` | numpy undeclared, `ollama` unused, dev deps in runtime | DONE (C1; docker check row 20) |
 | 9 | `.github/workflows/windows-tests.yml` | Windows CI ran one file | DONE (A4, verify B) |
 | 10 | `src/queries.py`, `src/query_sources.py`, `src/llm_utils.py` | no tests | DONE (A5) |
 | 10b | `src/query_sources.py` | non-raise contract broken for odd JSON bodies | DONE (A5) |
-| 11 | `.github/workflows/*` | no lint/format/type/coverage gate | PARTIAL (A10 correctness gate; style + coverage remain) |
+| 11 | `.github/workflows/*` | no lint/format/type/coverage gate | PARTIAL (A10 correctness + C7r style families E401/E7/F/I/UP/PIE/FURB/PERF; format/type/coverage remain) |
 | 12 | `src/llm_utils.py` | leaked file handle + dup import | DONE (A3) |
 | 13 | `README.md` | no Testing/exit-code docs; no CONTRIBUTING/screenshots/releases | PARTIAL (A8; docs pack in C8) |
 | 14 | `src/rewards_tasks.py:23` | visual-search image path required editing source | DONE (A7) |
 | 15 | `src/main.py:24-26`, `src/quest_steps.py:51` | module globals + private ContextVar reach-in | C8 |
 | 16 | `docker-compose.yml`, `Dockerfile` | implicit `REWARDS_ACCOUNTS`; root user | PARTIAL (A9 compose; non-root in C7r/C8) |
-| 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | C7r `--strict` (optional) |
+| 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | DONE (C7r `--strict`) |
 | 18 | C3 pacing + banner detection | new 20–40 s pacing and risk stop are unit-tested only | LIVE CHECK pending: timestamps between searches in a real run; banner branch against a challenge page (cannot be triggered safely on demand) |
 | 19 | C4 signed-out stops | three stop points + exit 4 are unit-tested only | LIVE CHECK pending: run once against a profile signed out of rewards.bing.com; expect `[STOP]` before any task and exit 4 |
 | 20 | C1 docker path | `poetry install --only main` + slimmed lock not built here | PENDING: `docker compose build` then `python src/main.py --check-only` in the container (no docker in the review sandbox; CI does not build the image) |
+| 21 | C7r derived UA | UA now from `capabilities["browserVersion"]`, unit-tested | LIVE CHECK pending: one real run, inspect the `User-Agent` header Edge actually sends |
 
 ## E. Peer takeaways worth stealing (one line each)
 

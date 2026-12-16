@@ -1,11 +1,11 @@
 """Today's clicked quest links, used only by the scheduling state reader."""
 
-from datetime import datetime
 import json
 import logging
 import os
-from pathlib import Path
 import tempfile
+from datetime import datetime
+from pathlib import Path
 
 import constants
 import run_record

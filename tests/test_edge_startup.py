@@ -11,12 +11,12 @@ script was launched from. None of them start a browser.
 
 import logging
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
@@ -260,6 +260,7 @@ class TestPathsIgnoreTheWorkingDirectory(unittest.TestCase):
 				env={**os.environ, "PYTHONPATH": os.path.abspath(SRC)},
 				capture_output=True,
 				text=True,
+				check=False,
 			)
 
 		self.assertEqual(result.returncode, 0, result.stderr)
@@ -285,6 +286,7 @@ class TestVisualSearchImagePath(unittest.TestCase):
 				env={**os.environ, "PYTHONPATH": os.path.abspath(SRC), "VISUAL_SEARCH_IMAGE_PATH": image},
 				capture_output=True,
 				text=True,
+				check=False,
 			)
 
 			self.assertEqual(result.returncode, 0, result.stderr)

@@ -9,11 +9,11 @@ as junk searches in a container.
 	python -m unittest discover -s tests
 """
 
-from pathlib import Path
 import json
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 from urllib.error import URLError
 

@@ -14,12 +14,13 @@ that two profiles hold two independent, persistent identities, so it is opt in:
 """
 
 import logging
-from contextlib import ExitStack
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
+from typing import ClassVar
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -32,8 +33,8 @@ from selenium.common.exceptions import (
 
 import accounts
 import browser
-import main
 import constants
+import main
 
 # Names that have to be refused, with the reason each one is not simply a
 # directory sitting under data-dir.
@@ -96,9 +97,8 @@ class TestAccountConfiguration(EnvironmentTestCase):
 
 	def test_unusable_directory_names_are_refused(self):
 		for name in REFUSED_NAMES:
-			with self.subTest(name=name):
-				with self.assertRaises(ValueError):
-					accounts_for(f"good,{name}")
+			with self.subTest(name=name), self.assertRaises(ValueError):
+				accounts_for(f"good,{name}")
 
 	def test_a_leading_dot_is_still_usable(self):
 		# Only the trailing dot moves the directory.
@@ -213,7 +213,7 @@ class TestFailureIsolation(RunLoopTestCase):
 	"""
 
 	# (label, where it fails, the exception raised)
-	CASES = [
+	CASES: ClassVar[list] = [
 		("the profile is already open", "start", SessionNotCreatedException("profile in use")),
 		("the driver will not start", "start", WebDriverException("driver version mismatch")),
 		("there is no driver installed", "start", NoSuchDriverException("msedgedriver not found")),

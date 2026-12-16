@@ -19,12 +19,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import rewards_tasks
-import run_record
 from test_multi_account import RunLoopTestCase, accounts_for
 from test_task_outcomes import make_tasks
 
 import main
+import rewards_tasks
+import run_record
 
 
 class SignOutLocation(unittest.TestCase):

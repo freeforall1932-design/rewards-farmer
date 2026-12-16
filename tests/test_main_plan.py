@@ -1,27 +1,27 @@
 import contextlib
-from dataclasses import replace
 import logging
 import os
-from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-import accounts
+from fakes import FakeElement
+from selenium.webdriver.common.by import By
+from test_rewards_state import StateDriver, link
+
 import browser
 import constants
 import main
-import rewards_tasks
+import quest_steps
 import rewards_state
+import rewards_tasks
 import run_lock
 import run_record
-import quest_steps
-from selenium.webdriver.common.by import By
-from fakes import FakeElement
-from test_rewards_state import StateDriver, link
 
 
 class DecisionTests(unittest.TestCase):

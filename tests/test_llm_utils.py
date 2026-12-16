@@ -8,11 +8,11 @@ killing the search task: every network call is patched.
 	python -m unittest discover -s tests
 """
 
-from contextlib import contextmanager
-from pathlib import Path
 import os
 import sys
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))

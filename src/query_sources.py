@@ -78,7 +78,7 @@ def trending_queries(geo: str = "US") -> list[str]:
 
 	# The channel carries a <title> of its own before any item, so the first
 	# match is the feed name rather than a query.
-	titles = re.findall(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", body, re.S)
+	titles = re.findall(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", body, re.DOTALL)
 
 	return [_clean(t) for t in titles[1:] if _clean(t)]
 
@@ -225,7 +225,7 @@ def related_queries(count: int, seed: str | None = None) -> list[str]:
 
 	# Expand what we have until the count is met. Iterating over a snapshot
 	# because take() appends to the same list.
-	for term in list(collected):
+	for term in collected:
 		if len(collected) >= count:
 			break
 

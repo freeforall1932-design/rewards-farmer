@@ -9,17 +9,17 @@ timeout bounds each DOM wait, not the whole snapshot. Navigation uses the
 driver's own page-load timeout, which the caller should also bound.
 """
 
-from dataclasses import dataclass
 import logging
 import re
 import time
+from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 
-from element_selectors import ElementNotReady
 import quest_steps
+from element_selectors import ElementNotReady
 
 EARN_URL = "https://rewards.bing.com/earn"
 DAILY_SET_POINTS = 10
@@ -83,7 +83,7 @@ def _balance_value(text, excluded=()):
 	values = set()
 	for line in text.splitlines():
 		for pattern in _BALANCE_PATTERNS:
-			match = re.fullmatch(pattern, line, re.I)
+			match = re.fullmatch(pattern, line, re.IGNORECASE)
 			if match:
 				value = int(re.sub(r"[, .\u00a0\u202f]", "", match[1]))
 				if value not in excluded:
@@ -96,7 +96,7 @@ def read_balance(driver, elements) -> int | None:
 	try:
 		figures, profiles, labelled = [], [], set()
 		for header in driver.find_elements(By.TAG_NAME, "header"):
-			for match in re.finditer(rf"(?:^|\n)\s*(?:available points|points balance)\s*:?\s*({_BALANCE_NUMBER})(?:\s+points)?\s*(?=\n|$)", header.text or "", re.I):
+			for match in re.finditer(rf"(?:^|\n)\s*(?:available points|points balance)\s*:?\s*({_BALANCE_NUMBER})(?:\s+points)?\s*(?=\n|$)", header.text or "", re.IGNORECASE):
 				labelled.add(_balance_value(match[1]))
 			for button in header.find_elements(By.TAG_NAME, "button"):
 				label = (button.get_dom_attribute("aria-label") or "").strip().casefold()
@@ -113,7 +113,7 @@ def read_balance(driver, elements) -> int | None:
 					continue
 				text = button.text or ""
 				content = button.get_property("textContent") or ""
-				excluded = {int(value) for value in re.findall(r"\blevel\s*(\d+)\b", text + "\n" + content, re.I)}
+				excluded = {int(value) for value in re.findall(r"\blevel\s*(\d+)\b", text + "\n" + content, re.IGNORECASE)}
 				value = _balance_value(text, excluded)
 				if value is None:
 					value = _balance_value(content, excluded)
@@ -386,7 +386,7 @@ def read_state(driver, elements, timeout: float = 30) -> RewardsState:
 					driver.get(url)
 				except TimeoutException:
 					pass
-				_wait_for(lambda: _quest_ready(driver, url), timeout)
+				_wait_for(lambda url=url: _quest_ready(driver, url), timeout)
 				activities = elements.get_quest_activity_links()
 				identities = {
 					(link.get_dom_attribute("href") or "", (link.text or "").strip())

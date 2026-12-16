@@ -1,14 +1,16 @@
 import functools
 import os
-from pathlib import Path
+import sys
 import time
+from argparse import ArgumentParser
+from pathlib import Path
+from typing import Literal, TextIO
+
+import dotenv
+
 import run_lock
 from accounts import Account, directory_name_is_valid
 from browser import start_driver
-import sys
-import dotenv
-from typing import Literal, TextIO
-from argparse import ArgumentParser
 
 _profile_lock: run_lock.RunLock | None = None
 
@@ -70,7 +72,7 @@ def one_of_with_default(prompt: str, options: list[str], default: str) -> str:
 		if user_input in options:
 			return user_input
 		else:
-			print(f"Invalid choice.")
+			print("Invalid choice.")
 
 def positive_integer_with_default(prompt: str, default: int) -> int:
 	while True:
@@ -136,7 +138,8 @@ def default_unset_path_input(prompt: str, create: Literal["dir", "file", "none"]
 	while True:
 		if user_input := input(f"{prompt} (default: unset): ").strip():
 			path = Path(user_input)
-		else: return None
+		else:
+			return None
 
 		if create == "dir":
 			try:
@@ -178,7 +181,8 @@ def configure_multi_account(f: TextIO):
 				print(f"Account name '{data_dir_name}' is already used. Please choose a different name.")
 				continue
 
-			if directory_name_is_valid(data_dir_name): break
+			if directory_name_is_valid(data_dir_name):
+				break
 
 			print(f"Invalid account name '{data_dir_name}'. Please use letters, digits, dot, dash or underscore, and do not end in a dot. Do not use spaces.")
 
@@ -207,7 +211,8 @@ def configure_multi_account(f: TextIO):
 				try:
 					driver.title
 					time.sleep(0.5)
-				except Exception: break
+				except Exception:
+					break
 
 
 	f.write(f"REWARDS_ACCOUNTS={','.join(accounts)}\n")
@@ -315,7 +320,7 @@ def main():
 	print("Welcome to the Rewards Farmer Configuration Script!")
 	print("This script will help you set up the necessary configuration for running the program.\n")
 
-	path_to_dotenv = path_input(f"Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
+	path_to_dotenv = path_input("Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
 
 	print("WARNING: This script will overwrite any existing configuration in the .env file.")
 
@@ -335,7 +340,7 @@ def main():
 def manage_accounts():
 	print("Add, remove, or modify accounts without changing other configuration settings here.\n")
 
-	path_to_dotenv = path_input(f"Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
+	path_to_dotenv = path_input("Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
 
 	# we could use dotenv.get_key to read REWARDS_ACCOUNTS, but loading the .env file ensures that
 	# sign-in works correctly if the user configured custom paths for the driver and browser.
@@ -365,7 +370,8 @@ def manage_accounts():
 						print(f"Account name '{data_dir_name}' is already used. Please choose a different name.")
 						continue
 
-					if directory_name_is_valid(data_dir_name): break
+					if directory_name_is_valid(data_dir_name):
+						break
 
 					print(f"Invalid account name '{data_dir_name}'. Please use letters, digits, dot, dash or underscore, and do not end in a dot. Do not use spaces.")
 
@@ -394,7 +400,8 @@ def manage_accounts():
 						try:
 							driver.title
 							time.sleep(0.5)
-						except Exception: break
+						except Exception:
+							break
 
 		elif opt == "remove":
 			if not current_accounts:
@@ -443,9 +450,11 @@ def manage_accounts():
 					try:
 						driver.title
 						time.sleep(0.5)
-					except Exception: break
+					except Exception:
+						break
 
-		else: break
+		else:
+			break
 
 	# Update the .env file with the new account list
 
@@ -460,6 +469,6 @@ if __name__ == "__main__":
 
 	if launch_account_management:
 		manage_accounts()
-		exit()
+		sys.exit()
 
 	main()

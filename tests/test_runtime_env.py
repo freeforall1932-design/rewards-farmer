@@ -1,16 +1,17 @@
 """Runtime settings loaded from dotenv after import, without browser or API calls."""
 import importlib.util
 import os
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
-import accounts
 import dotenv
+
+import accounts
 
 
 def fresh_module(name):

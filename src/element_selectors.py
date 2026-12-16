@@ -2,10 +2,13 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+from selenium import webdriver
+from selenium.common.exceptions import (
+	NoSuchElementException,
+	StaleElementReferenceException,
+)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
-from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
-from selenium import webdriver
 
 logger = logging.getLogger(__name__)
 
@@ -257,12 +260,12 @@ class ElementSelectionUtils:
 			return False
 		for control in section.find_elements(By.CSS_SELECTOR, '[aria-busy="true"], [role="progressbar"], [role="spinner"], [role="status"]'):
 			if control.is_displayed() and (control.get_dom_attribute("role") != "status"
-				or re.fullmatch(r"loading[.\u2026]*", self._visual_label(control.text), re.I)):
+				or re.fullmatch(r"loading[.\u2026]*", self._visual_label(control.text), re.IGNORECASE)):
 				return True
 		for heading in section.find_elements(By.CSS_SELECTOR, 'h1, h2, h3, h4, h5, h6, [role="heading"]'):
 			if heading.is_displayed():
 				label = self._visual_label(heading.text)
-				if not label or re.fullmatch(r"loading[.\u2026]*", label, re.I):
+				if not label or re.fullmatch(r"loading[.\u2026]*", label, re.IGNORECASE):
 					return True
 		return False
 
@@ -668,7 +671,7 @@ return (
 					continue
 				if not close and any(Labels.READY_TO_CLAIM in value.casefold() for value in values):
 					continue
-				if (any(re.search(r"\b(?:close|dismiss)\b", value, re.I) for value in values) if close
+				if (any(re.search(r"\b(?:close|dismiss)\b", value, re.IGNORECASE) for value in values) if close
 					else any(value.casefold() in labels for value in values)):
 					return button
 				if not close and fallback is None and any(Labels.CLAIM in value.casefold() for value in values):

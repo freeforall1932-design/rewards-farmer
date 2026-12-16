@@ -1,15 +1,16 @@
 import logging
-import time
-from selenium.webdriver.common.actions.action_builder import ActionBuilder
-from selenium.webdriver.common.action_chains import ActionChains
-from selenium.webdriver.remote.webelement import WebElement
-from selenium.common.exceptions import JavascriptException, TimeoutException
-from selenium import webdriver
-from functools import partial
 import math
 import random
+import time
+from collections.abc import Callable
+from functools import partial
+
 import numpy as np
-from typing import Callable
+from selenium import webdriver
+from selenium.common.exceptions import JavascriptException, TimeoutException
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.remote.webelement import WebElement
 
 import log_utils
 
@@ -339,7 +340,8 @@ class MouseUtils:
 			self.fallback_init_pos = point
 
 			if visualize:
-				try: self.driver.execute_script(f"window.moveVisualCursor({point[0]}, {point[1]});")
+				try:
+					self.driver.execute_script(f"window.moveVisualCursor({point[0]}, {point[1]});")
 				except JavascriptException: # some uninitialization has happened, reinitialize the cursor visualization
 					self.reinitialize()
 					self.driver.execute_script(f"window.moveVisualCursor({point[0]}, {point[1]});")

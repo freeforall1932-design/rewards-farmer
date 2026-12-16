@@ -1,9 +1,11 @@
-import os
-import re
-from typing import Generator
 import logging
+import os
 import random
+import re
+from collections.abc import Generator
+
 import requests
+
 from constants import REPO_ROOT
 
 logger = logging.getLogger(__name__)
@@ -126,7 +128,8 @@ def get_nonempty_llm_response(messages: list[dict[str, str]]) -> str:
 
 def get_search_query_from_task_description(task_description: str) -> str:
 	# compat
-	if "lyrics of your favorite song" in task_description.lower(): return "sweet caroline lyrics"
+	if "lyrics of your favorite song" in task_description.lower():
+		return "sweet caroline lyrics"
 
 	messages = [
 		{
@@ -190,7 +193,7 @@ def get_related_search_queries(seed_word: str, num_queries: int=20) -> Generator
 
 # Read once at import, with a real `with` so the handle cannot outlive this
 # module (a bare open() here leaked a ResourceWarning on every test run).
-with open(os.path.join(REPO_ROOT, "nouns.txt"), "r", encoding="utf-8") as _nouns_file:
+with open(os.path.join(REPO_ROOT, "nouns.txt"), encoding="utf-8") as _nouns_file:
 	NOUNS = [
 		noun.strip().lower() for noun in _nouns_file.read().splitlines()
 		if len(noun.strip()) >= 3

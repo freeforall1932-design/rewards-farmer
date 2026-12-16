@@ -1,16 +1,18 @@
 """Persistent quest links cannot trigger another conditional run today."""
 
-from contextlib import ExitStack
-from datetime import datetime, timedelta, timezone
 import json
-from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from test_rewards_state import StateDriver, link
 
 import constants
 import element_selectors
@@ -19,7 +21,6 @@ import quest_steps
 import rewards_state
 import rewards_tasks
 import run_record
-from test_rewards_state import StateDriver, link
 
 DAY = "2026-10-24"
 CARD = "https://rewards.bing.com/earn/quest/card"
@@ -133,10 +134,10 @@ class QuestSteps(unittest.TestCase):
 		self.day.return_value = "2026-10-25"
 		quest_steps.record_click(CARD, HREF, "tomorrow")
 		self.assertEqual(json.loads(self.path.read_text())["accounts"], {"sample": [[CARD, HREF, "tomorrow"]]})
-		moment = datetime(2026, 10, 24, 23, tzinfo=timezone.utc)
-		for zone, expected in ((timezone.utc, "2026-10-24"), (timezone(timedelta(hours=2)), "2026-10-25")):
+		moment = datetime(2026, 10, 24, 23, tzinfo=UTC)
+		for zone, expected in ((UTC, "2026-10-24"), (timezone(timedelta(hours=2)), "2026-10-25")):
 			current = types.SimpleNamespace(astimezone=mock.Mock(return_value=moment.astimezone(zone)))
-			with self.subTest(zone=zone), mock.patch.object(quest_steps, "datetime", types.SimpleNamespace(now=lambda: current)):
+			with self.subTest(zone=zone), mock.patch.object(quest_steps, "datetime", types.SimpleNamespace(now=lambda current=current: current)):
 				self.assertEqual(self.real_today(), expected)
 			current.astimezone.assert_called_once_with()
 

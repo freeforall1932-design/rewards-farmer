@@ -1,16 +1,16 @@
 """Best-effort JSON-lines evidence, independent of console output."""
 
-from contextlib import contextmanager
-from contextvars import ContextVar
-from datetime import datetime, timezone
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import secrets
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from pathlib import Path
 
 import constants
 
@@ -31,12 +31,12 @@ def runs_dir() -> str:
 
 
 def _timestamp() -> str:
-	return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+	return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def new_run_id(now: datetime | None = None) -> str:
-	now = now or datetime.now(timezone.utc)
-	return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
+	now = now or datetime.now(UTC)
+	return now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
 
 
 def _event(type, run_id, fields):

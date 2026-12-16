@@ -1,19 +1,23 @@
 """Read measured credit after a lost page element, using no browser or network."""
 
 import contextlib
-import os
-from pathlib import Path
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from selenium.common.exceptions import NoSuchElementException, TimeoutException, WebDriverException
+from fakes import FakeElement
+from selenium.common.exceptions import (
+	NoSuchElementException,
+	TimeoutException,
+	WebDriverException,
+)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait as RealWait
-from fakes import FakeElement
+
 import element_selectors
 import rewards_tasks
 

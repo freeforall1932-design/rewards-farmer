@@ -1,26 +1,31 @@
 import logging
-import log_utils
 import math
 import os
 import random
 import sys
 import time
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import urlsplit
+
 from selenium import webdriver
+from selenium.common.exceptions import (
+	NoSuchElementException,
+	StaleElementReferenceException,
+	TimeoutException,
+)
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webelement import WebElement
-from selenium.common.exceptions import StaleElementReferenceException, TimeoutException, NoSuchElementException
-import tab_utils
-import queries
-import mouse_trajectory
-import mimic_typing
-import element_selectors
-import run_record
-import quest_steps
+from selenium.webdriver.support.ui import WebDriverWait
 
+import element_selectors
+import log_utils
+import mimic_typing
+import mouse_trajectory
+import queries
+import quest_steps
+import run_record
+import tab_utils
 from constants import REPO_ROOT
 
 # The upload target for the visual search task. Override with the
@@ -396,9 +401,9 @@ class RewardsTaskUtils:
 					self.mouse.move_to_element(target_elem)
 					self.mouse.human_like_click()
 					return
-				except StaleElementReferenceException as exc:
+				except StaleElementReferenceException:
 					if attempt == retries - 1:
-						raise exc
+						raise
 					logger.warning("StaleElementReferenceException during click attempt %d/%d, retrying...", attempt + 1, retries)
 					time.sleep(0.5)
 		else:

@@ -1,19 +1,20 @@
 """Diagnostic classifications on fixed pages, without starting a browser."""
 
-from contextlib import ExitStack, redirect_stdout
 import io
 import os
 import sys
 import unittest
+from contextlib import ExitStack, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from fakes import FakeDriver, FakeElement
 from selenium.webdriver.common.by import By
+
 import accounts
 import check_selectors
 import element_selectors
-from fakes import FakeDriver, FakeElement
 
 SECTIONS = "/html/body/div[2]/div[2]/div/main/section"
 
@@ -146,7 +147,7 @@ class CheckSelectors(unittest.TestCase):
 				activities.assert_not_called()
 
 	def test_absent_daily_set_does_not_hide_an_unrelated_failure(self):
-		code, rows, output, opener, activities = self.run_diagnostic(DiagnosticDriver(dashboard=False))
+		code, rows, output, _opener, activities = self.run_diagnostic(DiagnosticDriver(dashboard=False))
 		self.assertEqual(code, 1)
 		self.assertEqual([row[0] for row in rows if row[1] == "FAILED"], ["get_dashboard_tab", "get_open_visual_search_sidebar"])
 		self.assertIn("FAILED=2", output)
@@ -165,7 +166,7 @@ class CheckSelectors(unittest.TestCase):
 		for displayed in (True, False):
 			with self.subTest(displayed=displayed):
 				streaks = FakeElement(attributes={"id": "streaks"}, displayed=displayed)
-				code, rows, output, opener, activities = self.run_diagnostic(DiagnosticDriver(streaks=streaks))
+				code, rows, _output, _opener, activities = self.run_diagnostic(DiagnosticDriver(streaks=streaks))
 				self.assertEqual(code, 1)
 				self.assertEqual(next(row[1] for row in rows if row[0] == "get_open_daily_set_button"), "FAILED")
 				activities.assert_not_called()
@@ -173,7 +174,7 @@ class CheckSelectors(unittest.TestCase):
 	def test_resolved_daily_set_keeps_panel_subchecks(self):
 		streaks = FakeElement(attributes={"id": "streaks"})
 		driver = DiagnosticDriver(streaks=streaks, opener=True)
-		code, rows, output, opener, activities = self.run_diagnostic(driver)
+		code, rows, _output, _opener, activities = self.run_diagnostic(driver)
 		self.assertEqual(code, 0)  # The rendered Daily Set tile proves visual search absent.
 		self.assertIn(("get_daily_set_elements", "OK", "3 element(s)"), rows)
 		self.assertEqual(activities.call_count, 2)
@@ -184,7 +185,7 @@ class CheckSelectors(unittest.TestCase):
 		for section_ids in ([], ["moreactivities"]):
 			with self.subTest(section_ids=section_ids):
 				driver = DiagnosticDriver(opener=True, section_ids=section_ids)
-				code, rows, output, opener, activities = self.run_diagnostic(driver)
+				code, rows, _output, opener, activities = self.run_diagnostic(driver)
 				self.assertEqual(code, 0)  # Daily set succeeds; visual streaks is absent.
 				self.assertIn(("get_open_daily_set_button", "OK", "'Daily set streak'"), rows)
 				self.assertIn(("get_daily_set_elements", "OK", "3 element(s)"), rows)

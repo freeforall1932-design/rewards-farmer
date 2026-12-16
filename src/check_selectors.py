@@ -13,12 +13,11 @@ Paste the output into a bug report. Absent is a normal result for a task the
 variant does not ship. FAILED is what needs fixing.
 """
 
-import os
 import sys
 import time
 
-from selenium.webdriver.common.by import By
 from selenium.common.exceptions import NoSuchElementException
+from selenium.webdriver.common.by import By
 
 import accounts
 import browser

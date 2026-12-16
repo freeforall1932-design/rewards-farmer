@@ -4,8 +4,10 @@ import time
 
 import pygame
 
-from mouse_trajectory import get_final_path_with_fitts_law, get_movement_time_from_fitts_law
-
+from mouse_trajectory import (
+	get_final_path_with_fitts_law,
+	get_movement_time_from_fitts_law,
+)
 
 WINDOW_WIDTH = 1100
 WINDOW_HEIGHT = 760

@@ -1,21 +1,23 @@
-from constants import DOTENV_PATH
 import argparse
 import dataclasses
-from dataclasses import dataclass
 import logging
 import os
 import sys
 import time
+from dataclasses import dataclass
+
 import dotenv
-import log_utils
+
 import accounts
 import browser
 import desktop_utils
-import rewards_tasks
-import rewards_state
 import element_selectors
-import run_record
+import log_utils
+import rewards_state
+import rewards_tasks
 import run_lock
+import run_record
+from constants import DOTENV_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +273,8 @@ def cli(argv: list[str] | None = None) -> int:
 	parser.add_argument("--check-only", action="store_true", help="record open work without starting any tasks")
 	parser.add_argument("--strict", action="store_true", help="exit 1 when any task failed (default: exit 0 if at least one account ran)")
 	arguments = parser.parse_args(argv)
-	if os.path.isfile(DOTENV_PATH): dotenv.load_dotenv(DOTENV_PATH)
+	if os.path.isfile(DOTENV_PATH):
+		dotenv.load_dotenv(DOTENV_PATH)
 	minimum = arguments.min_points
 	if minimum < 0:
 		parser.error("--min-points must not be negative")

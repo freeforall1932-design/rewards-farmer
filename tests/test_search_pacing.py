@@ -8,25 +8,25 @@ browser, sleeps patched where they would slow the suite.
 	python -m unittest discover -s tests
 """
 
-from pathlib import Path
 import logging
 import os
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from fakes import FakeDriver, FakeElement
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from test_task_outcomes import make_tasks
 
 import element_selectors
 import rewards_tasks
 import run_record
-from fakes import FakeDriver, FakeElement
-from test_task_outcomes import make_tasks
 
 PACING_KEYS = ("SEARCH_INTERVAL_MIN", "SEARCH_INTERVAL_MAX", "SEARCH_ROUND_COOLDOWN_SECONDS")
 

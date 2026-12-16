@@ -7,9 +7,9 @@ is patched at the query_sources / llm_utils boundary.
 	python -m unittest discover -s tests
 """
 
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
