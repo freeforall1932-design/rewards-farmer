@@ -16,11 +16,11 @@ import os
 
 import query_sources
 
-# llm_utils is imported inside the llm branch rather than here. It imports
-# ollama at module scope, so importing it eagerly would make the ollama package
-# a hard requirement even for a run that never touches a model, which is the
-# opposite of the point. A trends-only install, the Docker image for instance,
-# does not ship it.
+# llm_utils is imported inside the llm branch rather than here, so a
+# trends-only run never loads it: its endpoint client and model setup stay
+# out of a process that will not touch a model. (It used to import the
+# ollama package here, which is why the deferral existed; the package is
+# gone and requests does the talking now.)
 
 logger = logging.getLogger(__name__)
 

@@ -59,8 +59,10 @@ RUN pip install --no-cache-dir poetry && poetry config virtualenvs.create false
 # Copy poetry project files into the container
 COPY pyproject.toml poetry.lock* ./
 
-# Install python dependencies with poetry
-RUN poetry install --no-interaction
+# Install python dependencies with poetry. --only main: the image is a run,
+# not a dev box, so the recording/visualisation tools (matplotlib, pygame,
+# keyboard, pygetwindow) stay out of it - which is what the header promises.
+RUN poetry install --no-interaction --only main
 
 COPY src/ ./src/
 COPY nouns.txt ./

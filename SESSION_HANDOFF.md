@@ -93,21 +93,24 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 
 ## C. Worklist (ordered by value; each item self-contained)
 
-### C1. Dependency hygiene — `pyproject.toml` + `poetry.lock` (medium value, medium confidence)
-- **Files:** `pyproject.toml`, `poetry.lock`; `Dockerfile` header comment is currently false
-  ("carries only what main.py actually reaches: selenium and numpy").
-- **Problem:** `src/mouse_trajectory.py` imports `numpy` (transitive via matplotlib only);
-  `ollama` (line 16) never imported; `matplotlib`, `pygame-ce`, `keyboard`, `pygetwindow` serve
-  only `src/recordpress.py` / `src/visualize_*.py` yet install everywhere.
-- **Proposed:** add `numpy`; remove `ollama`; move the four dev-only packages to a Poetry group.
-  Lock was generated with lock-version 2.1 (Poetry ≥2), so a current Poetry should be
-  format-compatible.
-- **Verify:** `poetry check --lock` → `poetry install` → full suite → `docker compose build` →
-  container starts `python src/main.py --check-only`.
-- **If wrong / churn too big:** split — (a) add numpy only, (b) remove ollama + regroup dev deps
-  as separate commits; never hand-edit the lock; if `poetry lock` re-resolves everything, pin
-  versions back by re-running with `--no-update` semantics or abandon (b) and keep the Dockerfile
-  comment honest instead.
+### C1. Dependency hygiene — **DONE (2026-12-15, no split needed)**
+- **Files:** `pyproject.toml` (numpy in, ollama out, four dev-only packages moved to
+  `[dependency-groups] dev`), `poetry.lock` (regenerated with Poetry 2.5.3 — churn contained to
+  exactly ollama's exclusive tree: ollama/httpx/httpcore/anyio/sniffio/pydantic/pydantic-core/
+  annotated-types/typing-inspection removed, no version bumps anywhere else; numpy now
+  `groups = ["main", "dev"]`), `Dockerfile` (`poetry install --only main` so the header's
+  "only what main.py reaches" claim is finally true), `src/queries.py` stale comment about the
+  ollama package rewritten (llm_utils talks HTTP via requests now).
+- **Dev group stays default-installed** (PEP 735 non-optional), so README's plain
+  `poetry install` for developers and CI's `poetry install` are unchanged; only the Docker
+  image slims down.
+- **Verified:** `poetry check --lock` clean; `poetry install --dry-run` shows no
+  ollama/httpx/pydantic and correct main/dev placement; 554 tests green, ruff clean; real
+  `poetry install` runs on CI's Python 3.12 with this push. **Pending:** `docker compose build`
+  + container `--check-only` start (no docker in this sandbox — row 20).
+- **Local note:** locking needed a Python ≥3.12; built CPython 3.12.11 from the codeload
+  tarball into `/opt/py312` (apt mirrors unreachable, GitHub release assets blocked) and pointed
+  Poetry at it — disposable environment, recreate the same way if the lock must change again.
 
 ### C3. Search pacing & risk controls — **DONE (2026-12-15, user-approved safe defaults)**
 - **Files:** `src/rewards_tasks.py` (`run_search_batch`, `complete_required_searches`,
@@ -210,7 +213,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 5b | `src/init-config.py`, `src/signin.py` | no `run_lock` | DONE (C5r) |
 | 6 | `src/rewards_tasks.py:107` | hardcoded spoofed UA ages + fingerprint mismatch | C7r |
 | 7 | `src/rewards_tasks.py` daily set | no poll/quiz answer flow | C6 (needs live DOM) |
-| 8 | `pyproject.toml` / `poetry.lock` | numpy undeclared, `ollama` unused, dev deps in runtime | C1 |
+| 8 | `pyproject.toml` / `poetry.lock` | numpy undeclared, `ollama` unused, dev deps in runtime | DONE (C1; docker check row 20) |
 | 9 | `.github/workflows/windows-tests.yml` | Windows CI ran one file | DONE (A4, verify B) |
 | 10 | `src/queries.py`, `src/query_sources.py`, `src/llm_utils.py` | no tests | DONE (A5) |
 | 10b | `src/query_sources.py` | non-raise contract broken for odd JSON bodies | DONE (A5) |
@@ -223,6 +226,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | 17 | `src/main.py` exit codes | task failures invisible to schedulers (exit 0) | C7r `--strict` (optional) |
 | 18 | C3 pacing + banner detection | new 20–40 s pacing and risk stop are unit-tested only | LIVE CHECK pending: timestamps between searches in a real run; banner branch against a challenge page (cannot be triggered safely on demand) |
 | 19 | C4 signed-out stops | three stop points + exit 4 are unit-tested only | LIVE CHECK pending: run once against a profile signed out of rewards.bing.com; expect `[STOP]` before any task and exit 4 |
+| 20 | C1 docker path | `poetry install --only main` + slimmed lock not built here | PENDING: `docker compose build` then `python src/main.py --check-only` in the container (no docker in the review sandbox; CI does not build the image) |
 
 ## E. Peer takeaways worth stealing (one line each)
 
