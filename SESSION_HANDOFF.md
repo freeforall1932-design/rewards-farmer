@@ -1,11 +1,14 @@
 # Session handoff — review findings & improvement worklist
 
 Branch: `arena/230fe655-rewards-farmer` (base `6d00593` of `main`)
-Last full test run: **518 tests, 31 skipped, OK (~22 s)** — `python -m unittest discover -s tests`
-PR: **#1** (`arena/230fe655-rewards-farmer` → `main`) — CI green on both workflows (see B for what
-that already verified; the rest of B still needs a Mac / a clean machine / a Compose host).
-Lint gate: `ruff check --select E9,F63,F7,F82 src tests` — clean (full default rule set still has
-230 pre-existing findings, 99 auto-fixable — follow-up, not a gate).
+Last full test run: **561 tests, 31 skipped, OK (~22 s)** — `python -m unittest discover -s tests`
+PR: **#1** (`arena/230fe655-rewards-farmer` → `main`) — CI green on both workflows through the
+latest push (`d1f4d12`), including the widened lint gate and the regenerated poetry lock
+(see B for what that verified; the rest of B still needs a Mac / a clean machine / a Compose host).
+Lint gate: `ruff check --select E401,E7,E9,F,I,UP,PIE,FURB,PERF src tests` — clean (C7r widened
+it; the 117 remaining default-rule findings are deliberate patterns, listed under C7r).
+Queue status: **C1, C3, C4, C5r, C7r done**; **C6 and C8 reviewed and deferred** (reasons in
+their sections); live/docker checks pending in rows 18–21.
 Review basis: full read of `src/` + `tests/` + CI + Docker + README, compared against
 `safarsin/AutoRewarder`, `Hornjin/Microsoft-rewards-dsh`, `cairn-script/Microsoft-Rewards-Bot@ba9082b`,
 `HashCheng/microsoft-rewards-checkin`, LobeHub `3dp-distributed-rewards-automation-agent`, ScriptCat script 7354.
@@ -17,11 +20,11 @@ correction here instead of deleting the item, so the next session does not re-pr
 
 ---
 
-## A. Completed (working tree, NOT committed)
+## A. Completed (committed to PR #1)
 
-The user authorized the work but not committing/pushing/opening PRs. Suggested commits when asked:
-one per numbered fix, or group as `fix: onboarding/platform fixes` (A1–A4) +
-`test: query backend coverage + lock hardening` (A5–A6) + `docs/config: env override, exit codes` (A7–A10).
+All of A1–A10 is committed and pushed on PR #1 (original batch `4bd8806`…`d8e346a`, CI-verification
+notes `0b47834`/`6c50702`); the C-queue items landed later as `bfa2f08` (C3), `c3dfbdf` (C4),
+`13929c2` (C5r), `ba3e39f` (C1), `9477172` + `d1f4d12` (C7r). Nothing in this file is uncommitted.
 
 1. **`.env.example` — made copy-safe.** Was: active `/path/to/...` placeholders (copy-and-run
    crashed in `log_utils.setup_logging` on the log path, or driver startup on
@@ -164,12 +167,14 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 - **Verified:** 554 tests green (+5), ruff gate clean. No live check needed beyond ordinary
   use: busy path is fully mocked in tests.
 
-### C6. Daily-set poll/quiz: verify live, then implement or classify (needs a live account)
+### C6. Daily-set poll/quiz: verify live, then implement or classify — **DEFERRED 2026-12-15 (reviewed; needs a live account)**
 - **Files:** `src/rewards_tasks.py` `complete_bing_daily_set`, `src/element_selectors.py`.
 - **Order:** (1) capture the DOM of one poll item (`python src/check_selectors.py` + manual pass);
   (2) if answering is required, add a bounded answer flow after the click; (3) else extend
   `task_failure_report` with a `MANUAL` tag ("needs a human: poll/quiz") so runs report honestly.
-- **Confidence:** low without captured DOM — that is why it is not done.
+- **Confidence:** low without captured DOM — that is why it is not done. Nothing in this item
+  is executable from the review sandbox: step 1 needs a signed-in browser on live Bing, and
+  steps 2–3 are chosen by what step 1 shows.
 - **If wrong (opening already awards):** record evidence here, close the item, no code change.
 
 ### C7r. Small remainders — **DONE (2026-12-15, two commits: `9477172` then style pass)**
@@ -194,7 +199,10 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
   RUF007 (dev-tool zip). E402 excluded because the tests' `sys.path` bootstrap requires
   imports after it.
 
-### C8. Bigger, deliberately deferred (needs design/user decision)
+### C8. Bigger, deliberately deferred — **DEFERRED 2026-12-15 (reviewed; needs design/user decision)**
+Each item was re-read after C1/C3/C4/C5r/C7r and none is safely executable here: they need a
+live mobile session, a notification-design choice, coordination with upstream PRs, or a docs
+scope decision.
 - **Mobile search quota** (biggest feature gap; PC+mobile everywhere in the peer set): mobile UA
   phase on the same profile; needs live verification of how Bing attributes it. Not started —
   too much uncertainty to code blind.
@@ -215,7 +223,7 @@ Evidence after A1–A10: **518 / 31 skipped / OK**; ruff gate green; all three Y
 | # | File(s) | Finding | Status |
 | --- | --- | --- | --- |
 | 1 | `.env.example` | live placeholders + duplicate keys crash copy-and-run | DONE (A1) |
-| 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | DONE (C3, live check B11) |
+| 2 | `src/rewards_tasks.py:737` | aggressive pacing, no banner/risk handling | DONE (C3, live check row 18) |
 | 3 | `src/rewards_tasks.py:730` | `Keys.CONTROL` select-all broken on macOS | DONE (A2, verify B) |
 | 4 | `src/rewards_tasks.py:134` | signed-out run warns then fails every task | DONE (C4, live check row 19) |
 | 5 | `src/check_selectors.py` | no `run_lock` | DONE (A6) |
