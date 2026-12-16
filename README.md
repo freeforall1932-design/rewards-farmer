@@ -286,7 +286,7 @@ CI runs the full suite on both Ubuntu and Windows.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | at least one account ran; per-task failures are recorded in `runs/`, not in the exit code |
+| 0 | at least one account ran; per-task failures are recorded in `runs/`, not in the exit code — pass `--strict` to make any task failure exit 1 instead |
 | 1 | no account ran (browser would not start, or every account errored) |
 | 2 | configuration error, such as an unusable `REWARDS_ACCOUNTS` entry |
 | 3 | another run holds the profile lock |
@@ -313,7 +313,7 @@ Between searches the bot also checks for a risk indicator — a challenge URL pa
 
 `--read-state` records open work before and after farming. `--check-only` reads it without starting tasks; it still opens Edge to inspect the Rewards page
 
-`--only-if-open` reads first and runs when at least 15 points are known to be open, or a quest step is unlocked. Change the threshold with `--min-points`; when only a quest qualifies, only quests run. An unreadable page is skipped unless you also pass `--run-if-unreadable`. `--unattended` exits without waiting for Enter
+`--only-if-open` reads first and runs when at least 15 points are known to be open, or a quest step is unlocked. Change the threshold with `--min-points`; when only a quest qualifies, only quests run. An unreadable page is skipped unless you also pass `--run-if-unreadable`. `--unattended` exits without waiting for Enter. `--strict` flips the exit code to 1 when any task failed, for schedulers that want that signal; without it a run where at least one account worked exits 0, with the failures in `runs/`
 
 Windows (PowerShell)
 ```sh

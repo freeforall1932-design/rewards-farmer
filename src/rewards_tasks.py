@@ -191,6 +191,33 @@ def task_failure_report(exc: BaseException, progress: str | None = None) -> tupl
 	return "FAIL", f"{progress}, then {cause}"
 
 
+# Last known-good version for a driver that does not report browserVersion
+# (unit-test fakes, exotic setups). A real Edge always reports it.
+FALLBACK_UA_VERSION = "151.0.0.0"
+
+
+def rewards_user_agent(capabilities: dict | None) -> str:
+	"""The desktop rewards-app UA, claiming the browser's own version.
+
+	A hardcoded Chrome/Edg version ages: the day Edge moves past the
+	constant, every request claims to be an older browser than it is —
+	a fingerprint mismatch the page can see. browserVersion comes from
+	the driver itself, so the claim tracks the install. The Chrome half
+	only needs the major (the constant always used .0.0.0); the Edg half
+	gets the full version Edge reports.
+	"""
+	version = str((capabilities or {}).get("browserVersion") or "").strip()
+	major = version.split(".", 1)[0]
+	if not version or not major.isdigit():
+		version = FALLBACK_UA_VERSION
+		major = version.split(".", 1)[0]
+	return (
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+		f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36 "
+		f"Edg/{version} MSRewards/Desktop/1.1.0"
+	)
+
+
 class RewardsTaskUtils:
 	def __init__(self, driver: webdriver.Edge):
 		self.driver = driver
@@ -199,7 +226,7 @@ class RewardsTaskUtils:
 		self.driver.execute_cdp_cmd("Network.enable", {})
 
 		headers = {
-			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0 MSRewards/Desktop/1.1.0",
+			"User-Agent": rewards_user_agent(getattr(self.driver, "capabilities", None)),
 			"X-Rewards-Source": "msrewards-desktop",
 		}
 

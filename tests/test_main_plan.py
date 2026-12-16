@@ -101,6 +101,8 @@ class CliPlanTests(unittest.TestCase):
 			(["--check-only"], main.RunPlan(read_state=True, check_only=True)),
 			(["--only-if-open"], main.RunPlan(read_state=True, only_if_open=True, min_points=15)),
 			(["--only-if-open", "--min-points", "7", "--run-if-unreadable"], main.RunPlan(True, True, False, 7, True)),
+			(["--strict"], main.RunPlan(strict=True)),
+			(["--only-if-open", "--strict"], main.RunPlan(read_state=True, only_if_open=True, min_points=15, strict=True)),
 		):
 			with self.subTest(flags=flags), mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(main, "main", return_value=8) as runner, mock.patch.object(main.os.path, "isfile", return_value=False):
 				self.assertEqual(main.cli(["--unattended", *flags]), 8)
@@ -222,6 +224,25 @@ class MainRecordTests(unittest.TestCase):
 		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
 		self.assertEqual(main.main(True), 0)
 		self.assertEqual(self.events()[-1]["result"], "partial")
+
+	def test_strict_turns_a_task_failure_into_exit_one(self):
+		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
+		self.assertEqual(main.main(True, main.RunPlan(strict=True)), 1)
+		events = self.events()
+		# The recorded result stays honest: the run was partial, and the
+		# exit code is what --strict adds.
+		self.assertEqual(events[-1]["result"], "partial")
+		self.assertEqual(events[-1]["exit_code"], 1)
+
+	def test_without_strict_a_task_failure_still_exits_zero(self):
+		# The documented default contract, pinned next to its override.
+		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
+		self.assertEqual(main.main(True), 0)
+		self.assertEqual(self.events()[-1]["exit_code"], 0)
+
+	def test_strict_is_silent_when_every_task_passed(self):
+		self.assertEqual(main.main(True, main.RunPlan(strict=True)), 0)
+		self.assertEqual(self.events()[-1]["exit_code"], 0)
 
 	def test_no_browser_is_failed_exit_one(self):
 		browser.start_driver.return_value = None

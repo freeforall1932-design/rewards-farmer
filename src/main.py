@@ -30,6 +30,10 @@ class RunPlan:
 	check_only: bool = False
 	min_points: int = DEFAULT_MIN_POINTS
 	run_if_unreadable: bool = False
+	# Exit 1 when any task failed, for schedulers that want failure as a
+	# signal. Off by default: the documented contract is still "at least
+	# one account ran", with per-task failures living in runs/.
+	strict: bool = False
 
 
 _plan = RunPlan()
@@ -238,6 +242,11 @@ def main(unattended: bool = False, plan: RunPlan | None = None) -> int:
 			result = "partial"
 		else:
 			result = "ok"
+		# --strict: a scheduled runner that treats a partly failed run as a
+		# failure gets exit 1. The recorded result stays what it is — the
+		# run really was partial — only the exit code changes.
+		if _plan.strict and code == 0 and stats["task_fail"]:
+			code = 1
 		return code
 	except KeyboardInterrupt:
 		result, code = "stopped", 130
@@ -260,13 +269,14 @@ def cli(argv: list[str] | None = None) -> int:
 	parser.add_argument("--min-points", type=int, default=DEFAULT_MIN_POINTS, help="point threshold for --only-if-open (default: 15)")
 	parser.add_argument("--run-if-unreadable", action="store_true", help="allow --only-if-open to run when the page cannot be read")
 	parser.add_argument("--check-only", action="store_true", help="record open work without starting any tasks")
+	parser.add_argument("--strict", action="store_true", help="exit 1 when any task failed (default: exit 0 if at least one account ran)")
 	arguments = parser.parse_args(argv)
 	if os.path.isfile(DOTENV_PATH): dotenv.load_dotenv(DOTENV_PATH)
 	minimum = arguments.min_points
 	if minimum < 0:
 		parser.error("--min-points must not be negative")
 	return main(unattended=arguments.unattended, plan=RunPlan(arguments.read_state or arguments.only_if_open or arguments.check_only,
-		arguments.only_if_open, arguments.check_only, minimum, arguments.run_if_unreadable))
+		arguments.only_if_open, arguments.check_only, minimum, arguments.run_if_unreadable, arguments.strict))
 
 
 if __name__ == "__main__":
