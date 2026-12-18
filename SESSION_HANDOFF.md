@@ -9,8 +9,8 @@ Lint gate: `ruff check --select E401,E7,E9,F,I,UP,PIE,FURB,PERF src tests` — c
 it; the 117 remaining default-rule findings are deliberate patterns, listed under C7r).
 Queue status: **C1, C3, C4, C5r, C7r done**; **C6 and C8 reviewed and deferred** (reasons in
 their sections); live/docker checks pending in rows 18–21. A post-queue review of the whole
-session found three new worklist items (rows 22–24: trailing batch sleep, redirect-only
-sign-out detection, configure-flow lock root) — see D.
+session found three worklist items (rows 22–24): 22 and 24 are now DONE, 23 (content-based
+sign-out detection) stays OPEN pending a live capture — see D.
 Review basis: full read of `src/` + `tests/` + CI + Docker + README, compared against
 `safarsin/AutoRewarder`, `Hornjin/Microsoft-rewards-dsh`, `cairn-script/Microsoft-Rewards-Bot@ba9082b`,
 `HashCheng/microsoft-rewards-checkin`, LobeHub `3dp-distributed-rewards-automation-agent`, ScriptCat script 7354.
@@ -247,9 +247,9 @@ scope decision.
 | 19 | C4 signed-out stops | three stop points + exit 4 are unit-tested only | LIVE CHECK pending: run once against a profile signed out of rewards.bing.com; expect `[STOP]` before any task and exit 4 |
 | 20 | C1 docker path | `poetry install --only main` + slimmed lock not built here | PENDING: `docker compose build` then `python src/main.py --check-only` in the container (no docker in the review sandbox; CI does not build the image) |
 | 21 | C7r derived UA | UA now from `capabilities["browserVersion"]`, unit-tested | LIVE CHECK pending: one real run, inspect the `User-Agent` header Edge actually sends |
-| 22 | `src/rewards_tasks.py` `run_search_batch` | the pacing sleep runs after the **last** search of every batch too, so each quota round pays one extra 20–40 s wait before navigating home — pacing value only exists *between* queries | OPEN (low): skip the sleep when the batch has no next query, but keep the risk-indicator check that follows it; add a test pinning "N searches → N−1 sleeps" |
+| 22 | `src/rewards_tasks.py` `run_search_batch` | the pacing sleep ran after the **last** search of every batch too, so each quota round paid one extra 20–40 s wait before navigating home | DONE (queries materialised so the last one is known; sleep skipped only there, risk check kept after every search; test pins 3 searches → 2 sleeps + 4 risk checks) |
 | 23 | `src/rewards_state.py` + `src/rewards_tasks.py` sign-out detection | every detector is host/redirect-based (`rewards_state` only labels `signed_out` when the host left rewards.bing.com; a sign-in wall that *stays* on rewards.bing.com reads as `page_blank`, and default runs rely on the constructor URL check alone) | OPEN (medium, pre-existing — C4 added stop points, not detection power): content-based check (e.g. a visible sign-in CTA) in `verify_signed_in_state`, chosen by a live capture of a wall that does not redirect |
-| 24 | `src/init-config.py` `ensure_profile_lock` | the configure flow locks `run_lock.lock_dir()` (env/default root), not the root data directory the user just chose — if `.env`'s `USER_DATA_DIR` differs from the default, the friendly guard does not cover the profiles being opened (`manage_accounts` is right because it loads dotenv first) | OPEN (low-medium): pass `directory=` to `run_lock.acquire` with the chosen root, or load/set `USER_DATA_DIR` before the first `ensure_profile_lock`; test with a non-default root |
+| 24 | `src/init-config.py` `ensure_profile_lock` | the configure flow locked `run_lock.lock_dir()` (env/default root), not the root data directory the user just chose — if `.env`'s `USER_DATA_DIR` differs from the default, the friendly guard did not cover the profiles being opened | DONE (`ensure_profile_lock(directory=)` passes the root to both `acquire` and `status`; configure passes the chosen root, manage passes the new `configured_root()` helper — the same `.env` read the `Account` paths use, correct even when the shell env disagrees; tests pin `directory=` on the happy and busy paths) |
 
 ## E. Peer takeaways worth stealing (one line each)
 

@@ -888,9 +888,13 @@ class RewardsTaskUtils:
 
 		sent_here = 0
 
-		for i, query in enumerate(
-			queries.related_queries(count)
-		):
+		# Materialised so the last search can be told apart: the pacing
+		# delay exists to space queries apart, and nothing follows the
+		# final one — sleeping there only pushed the trip home by another
+		# 20-40 s. The risk check after the sleep runs either way.
+		queries_list = list(queries.related_queries(count))
+
+		for i, query in enumerate(queries_list):
 			# Re-find and focus the input after each navigation. Bing can omit its
 			# clear button, and results pages do not keep the input auto-focused.
 			search_box = self.wait_for_element(self.elements.get_bing_search_bar)
@@ -905,7 +909,8 @@ class RewardsTaskUtils:
 			self._searches_sent = sent
 			self.progress = f"sent {sent} {'search' if sent == 1 else 'searches'}"
 
-			time.sleep(search_interval())
+			if i < len(queries_list) - 1:
+				time.sleep(search_interval())
 			self._raise_if_risk_indicator()
 
 		self.driver.get(REWARDS_HOME_URL)

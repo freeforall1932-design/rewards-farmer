@@ -74,6 +74,13 @@ Everything below is unreleased work delivered by [PR #1](https://github.com/free
   is gone.
 - **Visual-search image path** is configurable via `VISUAL_SEARCH_IMAGE_PATH` instead of
   editing source.
+- **Trailing batch sleep** — the pacing delay no longer runs after the final search of a
+  batch; each quota round used to pay one extra 20–40 s wait before going home. The
+  risk-indicator check that followed it still runs after every search.
+- **Configure-flow lock root** — `init-config.py` now takes the profile lock on the root
+  data directory actually being configured (and `manage_accounts` reads its root from
+  `.env` through one shared helper, the same read the profile paths use), so the guard
+  covers the profiles being opened even when the shell's `USER_DATA_DIR` disagrees.
 - **Two loop-closure bugs** found by the lint pass: the quest-readiness lambda in
   `rewards_state` and a mock lambda in `test_quest_steps` now bind their loop variables.
 - **Lint-pass cleanups** — `raise exc` → bare `raise` (keeps the original traceback),

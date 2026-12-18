@@ -15,7 +15,7 @@ from browser import start_driver
 _profile_lock: run_lock.RunLock | None = None
 
 
-def ensure_profile_lock() -> bool:
+def ensure_profile_lock(directory: str | Path | None = None) -> bool:
 	"""Hold the profile lock from the first sign-in browser onwards.
 
 	A farmer run and a sign-in cannot use the same profile at once -
@@ -24,20 +24,39 @@ def ensure_profile_lock() -> bool:
 	explains. Acquired once per process: the lock is a flock on one open
 	file description, so acquiring again here would wait on ourselves.
 
+	directory is the root the profiles are about to be opened under.
+	The configure flow passes the root the user just chose: it never
+	loads .env, so run_lock's env/default root may be a different one.
+	Flows that have loaded .env pass nothing and take the env root,
+	which dotenv already set to match.
+
 	Returns False when a run is active, in which case the caller must
 	not open a browser.
 	"""
 	global _profile_lock
 	if _profile_lock is not None:
 		return True
-	_profile_lock = run_lock.acquire("init-config")
+	lock_directory = str(directory) if directory is not None else None
+	_profile_lock = run_lock.acquire("init-config", directory=lock_directory)
 	if _profile_lock is None:
-		info = run_lock.status()
+		info = run_lock.status(lock_directory)
 		who = f" (started {info.since} by {info.owner})" if info else ""
 		print(f"A farmer run is using the browser profiles{who}.")
 		print("A profile cannot be signed in while a run is using it: wait for the run to finish, then try again.")
 		return False
 	return True
+
+
+def configured_root(path_to_dotenv: Path) -> Path:
+	"""The root data directory sign-in profiles live under.
+
+	Read from the .env itself (get_key) rather than from the
+	environment, because that is what the Account paths are built from:
+	load_dotenv does not override an already-set USER_DATA_DIR, so the
+	shell and the file can disagree, and the lock has to guard the same
+	root those browsers open.
+	"""
+	return Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir")
 
 
 def release_profile_lock() -> None:
@@ -189,7 +208,7 @@ def configure_multi_account(f: TextIO):
 		accounts.append(data_dir_name)
 
 		if boolean_with_default("Would you like to sign in to this profile now?", True):
-			if not ensure_profile_lock():
+			if not ensure_profile_lock(root_data_dir):
 				continue
 			print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
@@ -378,14 +397,14 @@ def manage_accounts():
 				current_accounts.append(data_dir_name)
 
 				if boolean_with_default("Would you like to sign in to this profile now?", True):
-					if not ensure_profile_lock():
+					if not ensure_profile_lock(configured_root(path_to_dotenv)):
 						continue
 					print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
 					driver = start_driver(
 						Account(
 							data_dir_name,
-							user_data_dir=Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir") / data_dir_name,
+							user_data_dir=configured_root(path_to_dotenv) / data_dir_name,
 							profile_name="Default",
 						)
 					)
@@ -427,7 +446,7 @@ def manage_accounts():
 				if acc_to_signin == "<none>":
 					break
 
-				if not ensure_profile_lock():
+				if not ensure_profile_lock(configured_root(path_to_dotenv)):
 					continue
 
 				print(f"Launching browser for account '{acc_to_signin}' for sign-in")
@@ -435,7 +454,7 @@ def manage_accounts():
 				driver = start_driver(
 					Account(
 						acc_to_signin,
-						user_data_dir=Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir") / acc_to_signin,
+						user_data_dir=configured_root(path_to_dotenv) / acc_to_signin,
 						profile_name="Default",
 					)
 				)

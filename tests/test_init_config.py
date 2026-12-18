@@ -228,8 +228,10 @@ class TestProfileLock(QuietOutputTestCase):
 			init_config.configure_multi_account(output)
 
 		# One acquire for the whole process: the flock is per open file
-		# description, so a second acquire would wait on ourselves.
-		acquire.assert_called_once_with("init-config")
+		# description, so a second acquire would wait on ourselves. The
+		# directory is the root being configured, not the env/default one —
+		# this flow never loads .env, so they can differ.
+		acquire.assert_called_once_with("init-config", directory=str(root))
 		start_driver.assert_called_once()
 		lock.release.assert_called_once()
 		self.assertEqual(output.getvalue(), f"USER_DATA_DIR={root.resolve()}\nREWARDS_ACCOUNTS=default\n")
@@ -240,12 +242,15 @@ class TestProfileLock(QuietOutputTestCase):
 
 		with mock.patch.object(init_config, "path_input", return_value=root), \
 				mock.patch("builtins.input", side_effect=["1", "default", "yes"]), \
-				mock.patch.object(init_config.run_lock, "acquire", return_value=None), \
-				mock.patch.object(init_config.run_lock, "status", return_value=self.lock_info()), \
+				mock.patch.object(init_config.run_lock, "acquire", return_value=None) as acquire, \
+				mock.patch.object(init_config.run_lock, "status", return_value=self.lock_info()) as status, \
 				mock.patch.object(init_config, "start_driver") as start_driver:
 			init_config.configure_multi_account(output)
 
 		start_driver.assert_not_called()
+		# The busy check reports on the same root it tried to lock.
+		acquire.assert_called_once_with("init-config", directory=str(root))
+		status.assert_called_once_with(str(root))
 		self.assertIn("A farmer run is using the browser profiles", self.output.getvalue())
 		self.assertIn("started 2026-12-15T00:00:00.000Z by farmer", self.output.getvalue())
 		# The configuration itself still completes; only the sign-in is skipped.
@@ -264,3 +269,18 @@ class TestProfileLock(QuietOutputTestCase):
 				init_config.configure_multi_account(output)
 
 		lock.release.assert_called_once()
+
+	def test_configured_root_reads_the_env_file_not_the_shell(self):
+		# load_dotenv does not override an already-set USER_DATA_DIR, so
+		# the shell and the file can disagree. The Account paths are
+		# built from the file, and the lock must guard that same root.
+		with mock.patch.object(init_config.dotenv, "get_key", return_value="/from/file"):
+			self.assertEqual(init_config.configured_root(Path("x.env")), Path("/from/file"))
+
+	def test_configured_root_falls_back_to_the_default_data_dir(self):
+		for value in (None, ""):
+			with self.subTest(value=value), mock.patch.object(init_config.dotenv, "get_key", return_value=value):
+				self.assertEqual(
+					init_config.configured_root(Path("x.env")),
+					Path(init_config.__file__).parent.parent / "data-dir",
+				)

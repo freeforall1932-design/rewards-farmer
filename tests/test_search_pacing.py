@@ -194,6 +194,23 @@ class BatchStopsOnIndicator(unittest.TestCase):
 		tasks, _ = search_tasks()
 		self.assertEqual(self.run_batch(tasks), 2)
 
+	def test_a_clean_batch_sleeps_only_between_searches(self):
+		# The pacing delay spaces queries apart; the last search has
+		# nothing after it, so each round used to pay one extra 20-40 s
+		# wait before the trip home. The risk check still runs after
+		# every search, the last one included.
+		tasks, _ = search_tasks()
+		with mock.patch.object(rewards_tasks.queries, "related_queries", return_value=iter(["first", "second", "third"])), \
+				mock.patch.object(rewards_tasks.time, "sleep") as sleep, \
+				mock.patch.object(tasks, "_raise_if_risk_indicator", wraps=tasks._raise_if_risk_indicator) as risk:
+			sent = tasks.run_search_batch(3)
+
+		self.assertEqual(sent, 3)
+		# Three searches: two gaps between them, none after the last.
+		self.assertEqual(sleep.call_count, 2)
+		# Landing check plus one per search.
+		self.assertEqual(risk.call_count, 4)
+
 
 class StopOutcome(unittest.TestCase):
 	def test_the_stop_is_reported_as_stop_not_fail_and_later_tasks_run(self):
