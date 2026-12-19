@@ -19,9 +19,9 @@ import ctypes
 import math
 import random
 import time
-from dataclasses import dataclass
-from typing import List, Sequence, Tuple
 import tkinter as tk
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 
 @dataclass
@@ -34,7 +34,7 @@ class Trial:
 	movement_time: float
 
 
-def get_screen_size() -> Tuple[int, int]:
+def get_screen_size() -> tuple[int, int]:
 	user32 = ctypes.windll.user32
 	width = user32.GetSystemMetrics(0)
 	height = user32.GetSystemMetrics(1)
@@ -50,7 +50,7 @@ def point_in_rectangle(px: float, py: float, x: float, y: float, w: float, h: fl
 	return x <= px <= x + w and y <= py <= y + h
 
 
-def generate_target(start: Tuple[int, int], screen_w: int, screen_h: int) -> Tuple[float, float, float, float, float]:
+def generate_target(start: tuple[int, int], screen_w: int, screen_h: int) -> tuple[float, float, float, float, float]:
 	margin = 80
 	for _ in range(1000):
 		target_w = random.randint(30, 180)
@@ -72,7 +72,7 @@ def generate_target(start: Tuple[int, int], screen_w: int, screen_h: int) -> Tup
 	return x, y, target_w, target_h, math.hypot(x + target_w / 2 - start[0], y + target_h / 2 - start[1])
 
 
-def run_single_trial(start: Tuple[int, int], target_x: float, target_y: float, target_w: float, target_h: float, distance: float, trial_no: int, total_trials: int) -> float:
+def run_single_trial(start: tuple[int, int], target_x: float, target_y: float, target_w: float, target_h: float, distance: float, trial_no: int, total_trials: int) -> float:
 	screen_w, screen_h = get_screen_size()
 	root = tk.Tk()
 	root.title("Fitts Law Calibration")
@@ -84,8 +84,8 @@ def run_single_trial(start: Tuple[int, int], target_x: float, target_y: float, t
 	canvas.pack(fill="both", expand=True)
 
 	start_x, start_y = start
-	start_marker = canvas.create_oval(start_x - 14, start_y - 14, start_x + 14, start_y + 14, fill="#1f1f1f")
-	target_id = canvas.create_rectangle(
+	canvas.create_oval(start_x - 14, start_y - 14, start_x + 14, start_y + 14, fill="#1f1f1f")
+	canvas.create_rectangle(
 		target_x,
 		target_y,
 		target_x + target_w,
@@ -154,7 +154,7 @@ def raise_system_exit():
 	raise SystemExit
 
 
-def fit_fitts_law(trials: Sequence[Trial]) -> Tuple[float, float, float]:
+def fit_fitts_law(trials: Sequence[Trial]) -> tuple[float, float, float]:
 	if not trials:
 		raise ValueError("At least one trial is required.")
 
@@ -180,10 +180,10 @@ def fit_fitts_law(trials: Sequence[Trial]) -> Tuple[float, float, float]:
 	return a, b, r_squared
 
 
-def collect_trials(trial_count: int = 15) -> List[Trial]:
+def collect_trials(trial_count: int = 15) -> list[Trial]:
 	screen_w, screen_h = get_screen_size()
 	start = (screen_w // 2, screen_h // 2)
-	trials: List[Trial] = []
+	trials: list[Trial] = []
 
 	for trial_no in range(1, trial_count + 1):
 		target_x, target_y, target_w, target_h, distance = generate_target(start, screen_w, screen_h)
@@ -215,7 +215,7 @@ def main() -> None:
 
 		print("Fitts Law calibration results")
 		print("=" * 40)
-		print(f"Target width term W = (height + width) / 2")
+		print("Target width term W = (height + width) / 2")
 		print(f"Regression: MT = {a:.4f} + {b:.4f} * ID")
 		print(f"R^2 = {r_squared:.4f}")
 		print("\nSample trials:")

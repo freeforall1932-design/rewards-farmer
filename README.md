@@ -15,6 +15,9 @@ A Windows desktop app built on this farmer, with setup, run history and a schedu
 - [Running more than one account](#running-more-than-one-account)
 - [Docker](#docker)
 - [Logging](#logging)
+- [Running tests](#running-tests)
+- [Exit codes](#exit-codes)
+- [Search pacing and risk checks](#search-pacing-and-risk-checks)
 - [Conditional runs and records](#conditional-runs-and-records)
 - [Windows Virtual Desktop (Windows only)](#windows-virtual-desktop-windows-only)
 
@@ -103,7 +106,7 @@ For OpenRouter, the code uses the OpenAI-compatible chat completions API at `htt
 
 If the configuration options are not provided, they default to `LLM_PROVIDER=local`, `LOCAL_LLM_BASE_URL=http://localhost:11434/v1`, `LOCAL_LLM_MODEL=gemma4:cloud`, and `OPENROUTER_MODEL=openrouter/free`.
 
-You must also provide an image for the script to upload to complete the visual search task. A helper script is included at `src/random_image_for_visual_search.py` that will download an image from Wikipedia named `visual_search.jpg` into the project root for you. You may also provide an image of your own, just ensure that the absolute path of the image is placed in the `VISUAL_SEARCH_IMAGE_PATH` constant at the top of `rewards_tasks.py`.
+You must also provide an image for the script to upload to complete the visual search task. A helper script is included at `src/random_image_for_visual_search.py` that will download an image from Wikipedia named `visual_search.jpg` into the project root for you. You may also provide an image of your own: set the `VISUAL_SEARCH_IMAGE_PATH` environment variable to its absolute path (the constant of the same name at the top of `rewards_tasks.py` still works if you prefer editing source).
 
 ### Single Profile Setup
 
@@ -263,11 +266,54 @@ REWARDS_FARMER_LOG_LEVEL=DEBUG REWARDS_FARMER_LOG_FILE=run.log python src/main.p
 
 If you are opening an issue about a crash, running with `REWARDS_FARMER_LOG_LEVEL=DEBUG` and attaching the log is the most useful thing you can include.
 
+## Running tests
+
+The unit suite runs without a browser or a network connection:
+
+```sh
+python -m unittest discover -s tests
+```
+
+A smaller group starts a real browser or the container sign-in stack. Those skip by default and only run when you opt in:
+
+```sh
+REWARDS_BROWSER_TESTS=1 python -m unittest discover -s tests
+```
+
+CI runs the full suite on both Ubuntu and Windows.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | at least one account ran; per-task failures are recorded in `runs/`, not in the exit code — pass `--strict` to make any task failure exit 1 instead |
+| 1 | no account ran (browser would not start, or every account errored) |
+| 2 | configuration error, such as an unusable `REWARDS_ACCOUNTS` entry |
+| 3 | another run holds the profile lock |
+| 4 | no account ran because at least one profile is signed out — sign in once on rewards.bing.com in that Edge profile; retrying without that will not help |
+| 130 | interrupted with Ctrl-C |
+
+A signed-out profile is detected before any task runs (and again before each task, in case the session dies mid-run) and stops only that account with a `[STOP]` line; the remaining accounts keep going. When some accounts ran and one needed a sign-in, the run result is `partial`; when none ran for that reason, the result is `signed_out`.
+
+## Search pacing and risk checks
+
+Searches are paced to look nothing like a script hammering the page: every query waits a jittered **20–40 seconds** (the recommended default), and each round of the quota loop is followed by a 30-second cooldown on top of the points re-read. The previous fixed 5.5–7.5 s gap was the most aggressive pacing in this project's peer set — comparable tools baseline at 30 s with jitter and warn against anything under 10 s.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SEARCH_INTERVAL_MIN` | `20` | lowest seconds between two searches |
+| `SEARCH_INTERVAL_MAX` | `40` | highest seconds between two searches |
+| `SEARCH_ROUND_COOLDOWN_SECONDS` | `30` | pause between rounds of the quota loop (`0` disables) |
+
+Values are validated: an unusable value warns and falls back to the default instead of failing the run, values below 1 s are raised to 1 s, and a max below the min is swapped. Slower runs cost a few minutes of an unattended session and remove most of the detection surface.
+
+Between searches the bot also checks for a risk indicator — a challenge URL path, a captcha iframe, or a distinctive warning phrase in the page ("unusual activity", "are you a robot", …). The phrase list deliberately excludes generic words like "challenge" or "verify", because searching for such a word must not read as hitting a challenge. If an indicator appears, the search task stops early with a `[STOP]` line and a `risk_stop` outcome in `runs/` (counted as `partial`, not `ok`); the remaining tasks still run, and the next run picks the quota back up.
+
 ## Conditional runs and records
 
 `--read-state` records open work before and after farming. `--check-only` reads it without starting tasks; it still opens Edge to inspect the Rewards page
 
-`--only-if-open` reads first and runs when at least 15 points are known to be open, or a quest step is unlocked. Change the threshold with `--min-points`; when only a quest qualifies, only quests run. An unreadable page is skipped unless you also pass `--run-if-unreadable`. `--unattended` exits without waiting for Enter
+`--only-if-open` reads first and runs when at least 15 points are known to be open, or a quest step is unlocked. Change the threshold with `--min-points`; when only a quest qualifies, only quests run. An unreadable page is skipped unless you also pass `--run-if-unreadable`. `--unattended` exits without waiting for Enter. `--strict` flips the exit code to 1 when any task failed, for schedulers that want that signal; without it a run where at least one account worked exits 0, with the failures in `runs/`
 
 Windows (PowerShell)
 ```sh
@@ -281,7 +327,7 @@ python src/main.py --check-only --unattended
 
 Runs write timestamped JSONL records under `runs/`, with account and task outcomes and any requested state reads. `runs/quest-steps-today.json` tracks quest links already clicked today so an unchanged link does not trigger another conditional run. Without new flags, console output stays unchanged
 
-A lock under `USER_DATA_DIR` (by default `data-dir`) prevents two farmer runs from using the same profile root at once. A second run exits with code 3 before opening Edge
+A lock under `USER_DATA_DIR` (by default `data-dir`) prevents two farmer runs from using the same profile root at once. A second run exits with code 3 before opening Edge. The configuration script (`init-config.py`) takes the same lock before opening a sign-in browser and tells you to wait if a run is active; the container's `signin` service warns the same way before launching Edge
 
 ## Windows Virtual Desktop (Windows only)
 

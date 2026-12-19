@@ -1,21 +1,23 @@
-from constants import DOTENV_PATH
 import argparse
 import dataclasses
-from dataclasses import dataclass
 import logging
 import os
 import sys
 import time
+from dataclasses import dataclass
+
 import dotenv
-import log_utils
+
 import accounts
 import browser
 import desktop_utils
-import rewards_tasks
-import rewards_state
 import element_selectors
-import run_record
+import log_utils
+import rewards_state
+import rewards_tasks
 import run_lock
+import run_record
+from constants import DOTENV_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,10 @@ class RunPlan:
 	check_only: bool = False
 	min_points: int = DEFAULT_MIN_POINTS
 	run_if_unreadable: bool = False
+	# Exit 1 when any task failed, for schedulers that want failure as a
+	# signal. Off by default: the documented contract is still "at least
+	# one account ran", with per-task failures living in runs/.
+	strict: bool = False
 
 
 _plan = RunPlan()
@@ -101,6 +107,14 @@ def run_account(account: accounts.Account) -> bool:
 			if _plan.check_only:
 				ended()
 				return True
+			# A sign-in wall outranks any decision about points: nothing
+			# can run until the profile signs in once, and skipping it as
+			# merely "unreadable" would tell a scheduler everything is fine.
+			if state.unreadable and "signed_out" in state.unreadable.split(","):
+				raise rewards_tasks.SignedOutError(
+					"the Rewards page is showing a sign-in wall (signed_out); "
+					"sign in once on rewards.bing.com in this Edge profile window"
+				)
 			if _plan.only_if_open:
 				should_run, reason = decide(state, _plan)
 				run_record.emit("decision", should_run=should_run, reason=reason, open_points=state.open_points, min_points=_plan.min_points)
@@ -171,6 +185,7 @@ def main(unattended: bool = False, plan: RunPlan | None = None) -> int:
 		run_record.close_run("busy", 3)
 		return 3
 	started = 0
+	signed_out = 0
 	result, code = "failed", 1
 	try:
 		for account in configured:
@@ -188,6 +203,14 @@ def main(unattended: bool = False, plan: RunPlan | None = None) -> int:
 				try:
 					if run_account(account):
 						started += 1
+				except rewards_tasks.SignedOutError as exc:
+					# Not an error and not a task failure: the one fix is a
+					# manual sign-in, so it gets its own code for schedulers
+					# and a [STOP] rather than a [FAIL].
+					signed_out += 1
+					logger.warning("[STOP] %s: %s", account.name, exc)
+					run_record.emit("account_end", started=_account_started, ran_tasks=_account_ran,
+						error_code="signed_out", detail=str(exc), duration_ms=round((time.monotonic() - began) * 1000))
 				except Exception as exc:
 					logger.error(
 						"[FAIL] %s: %s: %s",
@@ -204,18 +227,28 @@ def main(unattended: bool = False, plan: RunPlan | None = None) -> int:
 		# --unattended skips the prompt for scheduled runs on the host too.
 		if not browser.headless_enabled() and not unattended:
 			input("Press Enter to exit...")
-		code = 0 if started else 1
+		code = 0 if started else (4 if signed_out else 1)
 		stats = recorder.stats
 		if not started:
-			result = "failed"
+			# 4 tells a scheduler the fix is a manual sign-in, not a retry.
+			result = "signed_out" if signed_out else "failed"
 		elif _plan.check_only:
 			result = "checked"
-		elif stats["accounts_decided_no"] and not stats["accounts_ran"] and not any(stats[key] for key in ("task_fail", "browser_failed", "account_error")):
+		elif signed_out:
+			result = "partial"
+		elif stats["accounts_decided_no"] and not stats["accounts_ran"] and not any(stats[key] for key in ("task_fail", "risk_stop", "browser_failed", "account_error")):
 			result = "skipped"
-		elif any(stats[key] for key in ("task_fail", "browser_failed", "account_error")):
+		# risk_stop counts as partial: the run ended early on purpose, and a
+		# scheduler reading runs/*.jsonl must not see that as a clean run.
+		elif any(stats[key] for key in ("task_fail", "risk_stop", "browser_failed", "account_error")):
 			result = "partial"
 		else:
 			result = "ok"
+		# --strict: a scheduled runner that treats a partly failed run as a
+		# failure gets exit 1. The recorded result stays what it is — the
+		# run really was partial — only the exit code changes.
+		if _plan.strict and code == 0 and stats["task_fail"]:
+			code = 1
 		return code
 	except KeyboardInterrupt:
 		result, code = "stopped", 130
@@ -238,13 +271,15 @@ def cli(argv: list[str] | None = None) -> int:
 	parser.add_argument("--min-points", type=int, default=DEFAULT_MIN_POINTS, help="point threshold for --only-if-open (default: 15)")
 	parser.add_argument("--run-if-unreadable", action="store_true", help="allow --only-if-open to run when the page cannot be read")
 	parser.add_argument("--check-only", action="store_true", help="record open work without starting any tasks")
+	parser.add_argument("--strict", action="store_true", help="exit 1 when any task failed (default: exit 0 if at least one account ran)")
 	arguments = parser.parse_args(argv)
-	if os.path.isfile(DOTENV_PATH): dotenv.load_dotenv(DOTENV_PATH)
+	if os.path.isfile(DOTENV_PATH):
+		dotenv.load_dotenv(DOTENV_PATH)
 	minimum = arguments.min_points
 	if minimum < 0:
 		parser.error("--min-points must not be negative")
 	return main(unattended=arguments.unattended, plan=RunPlan(arguments.read_state or arguments.only_if_open or arguments.check_only,
-		arguments.only_if_open, arguments.check_only, minimum, arguments.run_if_unreadable))
+		arguments.only_if_open, arguments.check_only, minimum, arguments.run_if_unreadable, arguments.strict))
 
 
 if __name__ == "__main__":

@@ -10,8 +10,17 @@ permissions:
   contents: read
 
 jobs:
-  desktop-utils:
-    name: Desktop utility tests
+  tests:
+    # The full suite, not just the desktop utilities: the Windows-only code
+    # paths (msvcrt locking in run_lock, DPAPI staging in file_replace, the
+    # virtual-desktop helpers) are exactly the code most likely to break only
+    # on Windows, and green CI here previously covered one file of them.
+    # Tests that need a real browser stay skipped: REWARDS_BROWSER_TESTS is
+    # not set. If a platform-agnostic test ever proves flaky on this runner,
+    # scope the pattern back to the Windows-specific files
+    # (-p "test_desktop_utils.py" plus test_run_lock/test_file_replace/
+    # test_edge_startup) rather than dropping back to a single file.
+    name: Full test suite (Windows)
     runs-on: windows-latest
 
     steps:
@@ -34,10 +43,10 @@ jobs:
         shell: pwsh
         run: poetry install --no-interaction
 
-      - name: Run desktop utility tests
+      - name: Run unit tests
         shell: pwsh
         env:
           USE_VIRTUAL_DESKTOP: "false"
           SWITCH_BACK_TO_MAIN_DESKTOP: "false"
         run: |
-          poetry run python -m unittest discover -s tests -p "test_desktop_utils.py" -v
+          poetry run python -m unittest discover -s tests -v

@@ -34,6 +34,17 @@ jobs:
         shell: bash
         run: poetry install --no-interaction
 
+      - name: Lint (correctness rules)
+        shell: bash
+        # Correctness (E9/F63/F7/F82), import hygiene, modern syntax and
+        # the mechanical style rules that are clean as of the C7r style
+        # pass. The families with deliberate findings - broad excepts in
+        # never-raises helpers, liveness polls, nested with - stay out
+        # until they are reviewed rule by rule.
+        run: |
+          python -m pip install ruff
+          ruff check --select E401,E7,E9,F,I,UP,PIE,FURB,PERF src tests
+
       - name: Run unit tests
         shell: bash
         run: |

@@ -1,18 +1,18 @@
+import logging
 import os
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest import mock
-from datetime import datetime, timedelta, timezone
-import json
-import logging
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-import constants
-import run_record
-import rewards_tasks
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
+
+import constants
+import rewards_tasks
+import run_record
 
 
 class RunRecordTests(unittest.TestCase):
@@ -92,7 +92,7 @@ class RunRecordTests(unittest.TestCase):
 		self.assertEqual([(e["account"], e["code"]) for e in warnings], [("one", "llm_unavailable"), ("one", "search_terms_unavailable"), ("two", "llm_unavailable"), ("two", "search_terms_unavailable")])
 
 	def test_run_id_uses_utc_and_four_lowercase_hex(self):
-		self.assertRegex(run_record.new_run_id(datetime(2026, 10, 14, tzinfo=timezone.utc)), r"^20261014T000000Z-[0-9a-f]{4}$")
+		self.assertRegex(run_record.new_run_id(datetime(2026, 10, 14, tzinfo=UTC)), r"^20261014T000000Z-[0-9a-f]{4}$")
 
 	def test_explicit_record_identity_and_stats_cover_browser_errors(self):
 		recorder = run_record.open_run("cli", ["default"], {}, run_id="20261014T090000Z-0001", directory=self.directory)
@@ -122,7 +122,7 @@ class RunRecordTests(unittest.TestCase):
 		self.assertIsNone(run_record.current())
 
 	def test_records_list_newest_first(self):
-		now = datetime.now(timezone.utc)
+		now = datetime.now(UTC)
 		ids = [run_record.new_run_id(now - timedelta(seconds=step)) for step in range(3)]
 		for run_id in ids:
 			Path(self.directory, run_id + ".jsonl").write_text("", encoding="utf-8")

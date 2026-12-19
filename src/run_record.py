@@ -1,16 +1,16 @@
 """Best-effort JSON-lines evidence, independent of console output."""
 
-from contextlib import contextmanager
-from contextvars import ContextVar
-from datetime import datetime, timezone
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import secrets
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from pathlib import Path
 
 import constants
 
@@ -31,12 +31,12 @@ def runs_dir() -> str:
 
 
 def _timestamp() -> str:
-	return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+	return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def new_run_id(now: datetime | None = None) -> str:
-	now = now or datetime.now(timezone.utc)
-	return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
+	now = now or datetime.now(UTC)
+	return now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
 
 
 def _event(type, run_id, fields):
@@ -68,7 +68,7 @@ class Recorder:
 	def __init__(self, run_id, directory):
 		self.run_id = run_id
 		self.path = str(Path(directory) / (run_id + ".jsonl"))
-		self.stats = dict.fromkeys(("task_fail", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
+		self.stats = dict.fromkeys(("task_fail", "risk_stop", "signed_out", "browser_failed", "account_error", "accounts_started", "accounts_ran", "accounts_decided_no"), 0)
 		self._mutex = threading.RLock()
 		self._start = time.monotonic()
 		self._stream = None
@@ -102,12 +102,15 @@ class Recorder:
 				fields["account"] = None
 			if type == "task_end" and fields.get("outcome") == "fail":
 				self.stats["task_fail"] += 1
+			elif type == "task_end" and fields.get("outcome") == "risk_stop":
+				self.stats["risk_stop"] += 1
 			elif type == "browser_failed":
 				self.stats["browser_failed"] += 1
 			elif type == "account_end":
 				self.stats["accounts_started"] += int(bool(fields.get("started")))
 				self.stats["accounts_ran"] += int(bool(fields.get("ran_tasks")))
 				self.stats["account_error"] += int(fields.get("error_code") == "error")
+				self.stats["signed_out"] += int(fields.get("error_code") == "signed_out")
 			elif type == "decision" and fields.get("should_run") is False:
 				self.stats["accounts_decided_no"] += 1
 			if self._disabled:

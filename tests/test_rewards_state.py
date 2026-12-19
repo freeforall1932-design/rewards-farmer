@@ -1,19 +1,19 @@
 """Page failures must not read as a finished day or start a run by accident."""
 
-from dataclasses import FrozenInstanceError
 import os
 import sys
 import unittest
+from dataclasses import FrozenInstanceError
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from fakes import FakeDriver, FakeElement
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.common.by import By
 
-from element_selectors import ElementSelectionUtils, ElementNotReady
-from fakes import FakeDriver, FakeElement
 import rewards_state
+from element_selectors import ElementNotReady, ElementSelectionUtils
 from rewards_state import RewardsState, read_balance, read_state, worth_running
 
 

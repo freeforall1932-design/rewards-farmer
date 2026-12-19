@@ -1,12 +1,13 @@
 """Bounded reads and atomic replacements across short-lived Windows sharing races."""
 
-import os
 import builtins
 import hashlib
-from pathlib import Path
+import os
 import secrets
 import time
-from time import monotonic as _monotonic, sleep as _sleep
+from pathlib import Path
+from time import monotonic as _monotonic
+from time import sleep as _sleep
 
 
 def _process_stamp(pid):

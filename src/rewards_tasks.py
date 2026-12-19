@@ -1,26 +1,84 @@
 import logging
-import log_utils
+import math
 import os
 import random
+import sys
 import time
-from typing import Callable
+from collections.abc import Callable
+from urllib.parse import urlsplit
+
 from selenium import webdriver
+from selenium.common.exceptions import (
+	NoSuchElementException,
+	StaleElementReferenceException,
+	TimeoutException,
+)
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webelement import WebElement
-from selenium.common.exceptions import StaleElementReferenceException, TimeoutException, NoSuchElementException
-import tab_utils
-import queries
-import mouse_trajectory
-import mimic_typing
-import element_selectors
-import run_record
-import quest_steps
+from selenium.webdriver.support.ui import WebDriverWait
 
+import element_selectors
+import log_utils
+import mimic_typing
+import mouse_trajectory
+import queries
+import quest_steps
+import run_record
+import tab_utils
 from constants import REPO_ROOT
 
-VISUAL_SEARCH_IMAGE_PATH = os.path.join(REPO_ROOT, "visual_search.jpg")
+# The upload target for the visual search task. Override with the
+# VISUAL_SEARCH_IMAGE_PATH environment variable instead of editing this.
+VISUAL_SEARCH_IMAGE_PATH = os.environ.get("VISUAL_SEARCH_IMAGE_PATH") or os.path.join(REPO_ROOT, "visual_search.jpg")
+
+# Search pacing. The old fixed 5.5-7.5s gap was the most aggressive pacing
+# in the peer set: peers warn against anything under 10s, baseline at 30s
+# with jitter, and pause every 10 searches. Slower costs a few minutes of
+# an unattended run and removes most of the detection surface.
+SEARCH_INTERVAL_MIN_DEFAULT = 20.0
+SEARCH_INTERVAL_MAX_DEFAULT = 40.0
+SEARCH_ROUND_COOLDOWN_DEFAULT = 30.0
+
+
+def _env_seconds(name: str, default: float) -> float:
+	"""A non-negative finite float from the environment, or the default.
+
+	A typo in a schedule-critical variable must not take the run down:
+	unusable values warn and fall back rather than raising.
+	"""
+	raw = os.environ.get(name, "").strip()
+
+	if not raw:
+		return default
+
+	try:
+		value = float(raw)
+	except ValueError:
+		value = math.nan
+
+	if not math.isfinite(value) or value < 0:
+		logger.warning("Invalid %s=%r; using %s seconds", name, raw, default)
+		return default
+
+	return value
+
+
+def search_interval() -> float:
+	"""Seconds to wait after each search, jittered between min and max.
+
+	Defaults to 20-40s (recommended; see README "Search pacing"). Values
+	below 1s are raised to 1s so no configuration can reintroduce a
+	zero-delay loop, and a max below the min is swapped rather than
+	rejected.
+	"""
+	low = max(_env_seconds("SEARCH_INTERVAL_MIN", SEARCH_INTERVAL_MIN_DEFAULT), 1.0)
+	high = max(_env_seconds("SEARCH_INTERVAL_MAX", SEARCH_INTERVAL_MAX_DEFAULT), 1.0)
+
+	if high < low:
+		low, high = high, low
+
+	return random.uniform(low, high)
 
 TASKS = (
 	("daily_set", "Bing daily set", "complete_bing_daily_set"),
@@ -49,6 +107,48 @@ class ElementNeverAppeared(TimeoutException):
 	control being absent, claim_bonus_points and complete_bing_daily_set, keep
 	working unchanged.
 	"""
+
+
+class UnusualActivityDetected(Exception):
+	"""A risk indicator appeared between searches.
+
+	Not a task failure: stopping is the correct action, so it gets its own
+	type and a [STOP] report rather than a [FAIL] that reads as the bot
+	breaking. Carries the indicator that triggered it for the log line and
+	the run record.
+	"""
+
+
+class SignedOutError(Exception):
+	"""The profile is not signed in to Microsoft Rewards.
+
+	Raised instead of warning once and letting every task fail in turn: a
+	signed-out profile is an account-level stop with one fix (sign in once),
+	not a stream of task failures. The message carries that fix for the log
+	line, the run record and the operator.
+	"""
+
+
+def signed_out_location(url: str) -> str | None:
+	"""The sign-in host or path the URL points at, or None.
+
+	Host- and path-based on purpose. A substring test on the whole URL
+	would read a search for "signup" as being signed out, and this check
+	stands between a healthy run and a stopped account, so a false positive
+	costs the run while a false negative only costs what it did before.
+	"""
+	try:
+		parts = urlsplit(url.lower())
+	except ValueError:
+		return None
+	host = parts.hostname or ""
+	if host == "login.live.com" or host.endswith(".login.live.com"):
+		return "login.live.com"
+	if host == "account.microsoft.com" or host.endswith(".account.microsoft.com"):
+		return "account.microsoft.com"
+	if "signup" in parts.path:
+		return "signup"
+	return None
 
 
 def task_failure_report(exc: BaseException, progress: str | None = None) -> tuple[str, str]:
@@ -96,6 +196,33 @@ def task_failure_report(exc: BaseException, progress: str | None = None) -> tupl
 	return "FAIL", f"{progress}, then {cause}"
 
 
+# Last known-good version for a driver that does not report browserVersion
+# (unit-test fakes, exotic setups). A real Edge always reports it.
+FALLBACK_UA_VERSION = "151.0.0.0"
+
+
+def rewards_user_agent(capabilities: dict | None) -> str:
+	"""The desktop rewards-app UA, claiming the browser's own version.
+
+	A hardcoded Chrome/Edg version ages: the day Edge moves past the
+	constant, every request claims to be an older browser than it is —
+	a fingerprint mismatch the page can see. browserVersion comes from
+	the driver itself, so the claim tracks the install. The Chrome half
+	only needs the major (the constant always used .0.0.0); the Edg half
+	gets the full version Edge reports.
+	"""
+	version = str((capabilities or {}).get("browserVersion") or "").strip()
+	major = version.split(".", 1)[0]
+	if not version or not major.isdigit():
+		version = FALLBACK_UA_VERSION
+		major = version.split(".", 1)[0]
+	return (
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+		f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36 "
+		f"Edg/{version} MSRewards/Desktop/1.1.0"
+	)
+
+
 class RewardsTaskUtils:
 	def __init__(self, driver: webdriver.Edge):
 		self.driver = driver
@@ -104,7 +231,7 @@ class RewardsTaskUtils:
 		self.driver.execute_cdp_cmd("Network.enable", {})
 
 		headers = {
-			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0 MSRewards/Desktop/1.1.0",
+			"User-Agent": rewards_user_agent(getattr(self.driver, "capabilities", None)),
 			"X-Rewards-Source": "msrewards-desktop",
 		}
 
@@ -131,14 +258,42 @@ class RewardsTaskUtils:
 		self.verify_signed_in_state()
 
 	def verify_signed_in_state(self):
+		"""Stop the account immediately when the profile is signed out.
+
+		This used to warn and carry on, which meant every task failed in
+		turn and the run read as broken rather than as needing a login.
+		"""
 		try:
 			time.sleep(2)
-			url = self.driver.current_url.lower()
-			if "login.live.com" in url or "account.microsoft.com" in url or "signup" in url:
-				logger.warning("Microsoft Rewards is NOT signed in on rewards.bing.com for this profile!")
-				logger.warning("Please sign in once on rewards.bing.com in this Edge profile window.")
+			location = signed_out_location(self.driver.current_url)
+		except SignedOutError:
+			raise
 		except Exception:
-			pass
+			return
+		if location:
+			raise SignedOutError(
+				f"not signed in on rewards.bing.com (the page is on {location}); "
+				"sign in once on rewards.bing.com in this Edge profile window"
+			)
+
+	def _raise_if_signed_out(self):
+		"""Stop the account if the page has ended up on a sign-in host.
+
+		Called before each task: a session that dies between tasks would
+		otherwise fail every remaining task in turn. Drivers that cannot
+		answer (a fake, or a browser that already died) report their own
+		failure elsewhere, so they read as "still signed in".
+		"""
+		try:
+			url = self.driver.current_url
+		except Exception:
+			return
+		location = signed_out_location(url)
+		if location:
+			raise SignedOutError(
+				f"the session ended up on {location} mid-run; "
+				"sign in once on rewards.bing.com in this Edge profile window"
+			)
 
 	def dismiss_cookie_consent(self, timeout: int = 3) -> bool:
 		"""Accept the cookie consent prompt if one shows up. Never raises.
@@ -246,9 +401,9 @@ class RewardsTaskUtils:
 					self.mouse.move_to_element(target_elem)
 					self.mouse.human_like_click()
 					return
-				except StaleElementReferenceException as exc:
+				except StaleElementReferenceException:
 					if attempt == retries - 1:
-						raise exc
+						raise
 					logger.warning("StaleElementReferenceException during click attempt %d/%d, retrying...", attempt + 1, retries)
 					time.sleep(0.5)
 		else:
@@ -550,6 +705,14 @@ class RewardsTaskUtils:
 			if points_earned >= max_pts:
 				break
 
+			# Breathing room between rounds. The points breakdown read that
+			# ends each round already takes a few seconds; this adds a real
+			# pause so a multi-round quota never runs as one continuous burst.
+			if round_number > 1:
+				cooldown = _env_seconds("SEARCH_ROUND_COOLDOWN_SECONDS", SEARCH_ROUND_COOLDOWN_DEFAULT)
+				if cooldown > 0:
+					time.sleep(cooldown)
+
 			# Assume the lower known rate so a round never overshoots by much.
 			searches = max(1, (max_pts - points_earned) // 3)
 
@@ -718,27 +881,49 @@ class RewardsTaskUtils:
 
 		self.wait_for_element(self.elements.get_bing_search_bar)
 
+		# Checked on landing and after every search: a challenge page is
+		# cheapest to stop at, and pushing through it is exactly what an
+		# automated-looking session would do.
+		self._raise_if_risk_indicator()
+
 		sent_here = 0
 
-		for i, query in enumerate(
-			queries.related_queries(count)
-		):
+		# Materialised so the last search can be told apart: the pacing
+		# delay exists to space queries apart, and nothing follows the
+		# final one — sleeping there only pushed the trip home by another
+		# 20-40 s. The risk check after the sleep runs either way.
+		queries_list = list(queries.related_queries(count))
+
+		for i, query in enumerate(queries_list):
 			# Re-find and focus the input after each navigation. Bing can omit its
 			# clear button, and results pages do not keep the input auto-focused.
 			search_box = self.wait_for_element(self.elements.get_bing_search_bar)
-			search_box.send_keys(Keys.CONTROL, "a", Keys.NULL)
+			# Cmd+A selects on macOS; Ctrl+A does not, so on darwin the previous
+			# query stayed in the box and every later search was typed onto the
+			# end of it. Same chord everywhere else.
+			select_all = Keys.COMMAND if sys.platform == "darwin" else Keys.CONTROL
+			search_box.send_keys(select_all, "a", Keys.NULL)
 			self.keyboard.send_keys(f"{query} -noai{Keys.ENTER}")
 			sent_here = i + 1
 			sent = already_sent + sent_here
 			self._searches_sent = sent
 			self.progress = f"sent {sent} {'search' if sent == 1 else 'searches'}"
 
-			time.sleep(random.uniform(5.5, 7.5))
+			if i < len(queries_list) - 1:
+				time.sleep(search_interval())
+			self._raise_if_risk_indicator()
 
 		self.driver.get(REWARDS_HOME_URL)
 		self.tab_utils.ensure_focus()
 
 		return sent_here
+
+	def _raise_if_risk_indicator(self):
+		"""Stop the search task the moment a challenge shows up."""
+		indicator = self.elements.unusual_activity_warning()
+
+		if indicator:
+			raise UnusualActivityDetected(indicator)
 
 	def restore_main_tab(self):
 		"""Close the stray tabs, keeping the one the tasks work in.
@@ -806,6 +991,7 @@ class RewardsTaskUtils:
 		for task_id, name, method in TASKS:
 			if only is not None and task_id not in only:
 				continue
+			self._raise_if_signed_out()
 			began = time.monotonic()
 			run_record.emit("task_start", task=task_id, name=name)
 			outcome, reason = "ok", None
@@ -822,6 +1008,20 @@ class RewardsTaskUtils:
 				getattr(self, method)()
 				logger.info("[OK] %s", name)
 				completed = True
+			except SignedOutError:
+				# Account-level stop: the caller reports it with its own
+				# [STOP] and error code. Folding it into the per-task report
+				# would read as a broken task rather than a missing login.
+				raise
+			except UnusualActivityDetected as exc:
+				# Stopping is the safe action, not a failure of the task.
+				# Its own outcome lets a scheduled run tell "we protected
+				# the account" apart from "we broke".
+				outcome = "risk_stop"
+				reason = f"unusual-activity indicator ({exc}); stopped early to protect the account"
+				if self.progress:
+					reason = f"{self.progress}; {reason}"
+				logger.warning("[STOP] %s: %s", name, reason)
 			except Exception as exc:
 				tag, reason = task_failure_report(exc, self.progress)
 				outcome = "skip" if tag == "SKIP" else "fail"

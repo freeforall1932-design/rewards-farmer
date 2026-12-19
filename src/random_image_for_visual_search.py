@@ -195,8 +195,9 @@ def convert_to_jpeg(image_data):
 def generate_fallback_image():
 	"""Generate a synthetic local JPEG image using PIL as a fallback."""
 	logger.info("Generating synthetic local fallback image for visual search...")
-	from PIL import ImageDraw
 	import random
+
+	from PIL import ImageDraw
 
 	img = Image.new("RGB", (800, 600), color=(random.randint(50, 200), random.randint(50, 200), random.randint(50, 200)))
 	draw = ImageDraw.Draw(img)

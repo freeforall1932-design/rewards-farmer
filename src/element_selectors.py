@@ -2,10 +2,13 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+from selenium import webdriver
+from selenium.common.exceptions import (
+	NoSuchElementException,
+	StaleElementReferenceException,
+)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
-from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
-from selenium import webdriver
 
 logger = logging.getLogger(__name__)
 
@@ -257,12 +260,12 @@ class ElementSelectionUtils:
 			return False
 		for control in section.find_elements(By.CSS_SELECTOR, '[aria-busy="true"], [role="progressbar"], [role="spinner"], [role="status"]'):
 			if control.is_displayed() and (control.get_dom_attribute("role") != "status"
-				or re.fullmatch(r"loading[.\u2026]*", self._visual_label(control.text), re.I)):
+				or re.fullmatch(r"loading[.\u2026]*", self._visual_label(control.text), re.IGNORECASE)):
 				return True
 		for heading in section.find_elements(By.CSS_SELECTOR, 'h1, h2, h3, h4, h5, h6, [role="heading"]'):
 			if heading.is_displayed():
 				label = self._visual_label(heading.text)
-				if not label or re.fullmatch(r"loading[.\u2026]*", label, re.I):
+				if not label or re.fullmatch(r"loading[.\u2026]*", label, re.IGNORECASE):
 					return True
 		return False
 
@@ -668,7 +671,7 @@ return (
 					continue
 				if not close and any(Labels.READY_TO_CLAIM in value.casefold() for value in values):
 					continue
-				if (any(re.search(r"\b(?:close|dismiss)\b", value, re.I) for value in values) if close
+				if (any(re.search(r"\b(?:close|dismiss)\b", value, re.IGNORECASE) for value in values) if close
 					else any(value.casefold() in labels for value in values)):
 					return button
 				if not close and fallback is None and any(Labels.CLAIM in value.casefold() for value in values):
@@ -678,6 +681,65 @@ return (
 		if fallback is not None:
 			return fallback
 		raise NoSuchElementException("sidebar has no " + "/".join(labels) + " control; shown labels: " + ", ".join(dict.fromkeys(seen)))
+
+	# ------------------------------------------------------------------
+	# risk indicators between searches
+	# ------------------------------------------------------------------
+
+	# Distinctive phrases only. The check runs on a results page, so a
+	# generic word ("challenge", "verify") would match the searched query
+	# itself in the results and stop a healthy run. A false positive costs
+	# the rest of today's searches (picked up tomorrow); a false negative
+	# keeps today's behaviour, so the list errs on the distinctive side.
+	UNUSUAL_ACTIVITY_PHRASES = (
+		"unusual activity",
+		"unusual traffic",
+		"are you a robot",
+		"verify you are human",
+		"confirm you are human",
+		"suspicious activity",
+		"automated queries",
+	)
+
+	# Path segments only: the query string is excluded on purpose, because
+	# searching for the word "captcha" must not read as hitting a captcha.
+	UNUSUAL_ACTIVITY_PATH_MARKERS = ("captcha", "challenge", "checkpoint")
+
+	def unusual_activity_warning(self) -> str | None:
+		"""A risk indicator on the current page, or None. Never raises.
+
+		Called between searches, where an exception would be read as a
+		search failure: every lookup failure is treated as "no indicator",
+		in both directions.
+		"""
+		try:
+			path = urlsplit(getattr(self.driver, "current_url", "") or "").path.lower()
+			for marker in self.UNUSUAL_ACTIVITY_PATH_MARKERS:
+				if marker in path:
+					return f"url path {marker!r}"
+		except Exception:
+			pass
+
+		try:
+			iframes = self.driver.find_elements(
+				By.CSS_SELECTOR,
+				'iframe[src*="captcha"], iframe[src*="recaptcha"], iframe[src*="challenge"]',
+			)
+			if any(frame.is_displayed() for frame in iframes):
+				return "captcha iframe"
+		except Exception:
+			pass
+
+		try:
+			text = (self.driver.find_element(By.TAG_NAME, "body").text or "").lower()
+		except Exception:
+			return None
+
+		for phrase in self.UNUSUAL_ACTIVITY_PHRASES:
+			if phrase in text:
+				return phrase
+
+		return None
 
 	# ------------------------------------------------------------------
 	# bing search page

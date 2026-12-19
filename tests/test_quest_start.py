@@ -1,16 +1,17 @@
 """Quest activation from #121's saved element, without a browser or network."""
 
-from html.parser import HTMLParser
-from pathlib import Path
 import sys
 import types
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from selenium.webdriver.common.by import By
 from fakes import FakeDriver, FakeElement
+from selenium.webdriver.common.by import By
+
 import element_selectors
 import rewards_tasks
 

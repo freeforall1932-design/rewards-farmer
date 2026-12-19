@@ -1,13 +1,13 @@
+import json
 import os
-from pathlib import Path
+import subprocess
 import sys
 import tempfile
-import subprocess
-import json
 import time
 import types
-from dataclasses import asdict
 import unittest
+from dataclasses import asdict
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -65,7 +65,7 @@ class RunLockTests(unittest.TestCase):
 			self.assertIsNone(run_lock.status(self.directory))
 			replacement = run_lock.acquire("farmer", "replacement", directory=self.directory)
 			self.assertIsNotNone(replacement)
-			with replacement as lock:
+			with replacement:
 				self.assertEqual(run_lock.status(self.directory).run_id, "replacement")
 		finally:
 			if proc.poll() is None:

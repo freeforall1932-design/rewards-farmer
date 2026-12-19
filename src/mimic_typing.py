@@ -1,5 +1,6 @@
 import random
-from typing import Iterable
+from collections.abc import Iterable
+
 from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
 

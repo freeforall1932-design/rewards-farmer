@@ -1,17 +1,17 @@
-import os
 import hashlib
-from pathlib import Path
+import os
+import subprocess
 import sys
 import tempfile
 import threading
 import time
-import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from file_replace import read_file, replace_file
 import file_replace
+from file_replace import read_file, replace_file
 
 
 class FileReplaceTests(unittest.TestCase):
@@ -280,7 +280,7 @@ class FileReplaceTests(unittest.TestCase):
 				time.sleep(0.01)
 			self.assertTrue(ready.exists())
 			self.assertEqual(read_file(self.target), "new")
-			stdout, stderr = process.communicate(timeout=5)
+			_stdout, stderr = process.communicate(timeout=5)
 			self.assertEqual(process.returncode, 0, stderr.decode(errors="replace"))
 		finally:
 			if process.poll() is None:
@@ -323,7 +323,7 @@ class FileReplaceTests(unittest.TestCase):
 						replace_file(self.source, self.target)
 						self.assertEqual(self.target.read_text(), "new")
 					self.assertLess(time.monotonic() - started, 2)
-					stdout, stderr = process.communicate(timeout=5)
+					_stdout, stderr = process.communicate(timeout=5)
 					self.assertEqual(process.returncode, 0, stderr.decode(errors="replace"))
 				finally:
 					if process.poll() is None:

@@ -1,12 +1,88 @@
+import functools
 import os
-from pathlib import Path
+import sys
 import time
+from argparse import ArgumentParser
+from pathlib import Path
+from typing import Literal, TextIO
+
+import dotenv
+
+import run_lock
 from accounts import Account, directory_name_is_valid
 from browser import start_driver
-import sys
-import dotenv
-from typing import Literal, TextIO
-from argparse import ArgumentParser
+
+_profile_lock: run_lock.RunLock | None = None
+
+
+def ensure_profile_lock(directory: str | Path | None = None) -> bool:
+	"""Hold the profile lock from the first sign-in browser onwards.
+
+	A farmer run and a sign-in cannot use the same profile at once -
+	Chromium allows one process per user data directory - so opening the
+	browser while a run is active only produces a refusal nobody
+	explains. Acquired once per process: the lock is a flock on one open
+	file description, so acquiring again here would wait on ourselves.
+
+	directory is the root the profiles are about to be opened under.
+	The configure flow passes the root the user just chose: it never
+	loads .env, so run_lock's env/default root may be a different one.
+	Flows that have loaded .env pass nothing and take the env root,
+	which dotenv already set to match.
+
+	Returns False when a run is active, in which case the caller must
+	not open a browser.
+	"""
+	global _profile_lock
+	if _profile_lock is not None:
+		return True
+	lock_directory = str(directory) if directory is not None else None
+	_profile_lock = run_lock.acquire("init-config", directory=lock_directory)
+	if _profile_lock is None:
+		info = run_lock.status(lock_directory)
+		who = f" (started {info.since} by {info.owner})" if info else ""
+		print(f"A farmer run is using the browser profiles{who}.")
+		print("A profile cannot be signed in while a run is using it: wait for the run to finish, then try again.")
+		return False
+	return True
+
+
+def configured_root(path_to_dotenv: Path) -> Path:
+	"""The root data directory sign-in profiles live under.
+
+	Read from the .env itself (get_key) rather than from the
+	environment, because that is what the Account paths are built from:
+	load_dotenv does not override an already-set USER_DATA_DIR, so the
+	shell and the file can disagree, and the lock has to guard the same
+	root those browsers open.
+	"""
+	return Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir")
+
+
+def release_profile_lock() -> None:
+	"""Give the profile lock back, if this process ever took it."""
+	global _profile_lock
+	if _profile_lock is not None:
+		_profile_lock.release()
+		_profile_lock = None
+
+
+def releases_profile_lock(function):
+	"""Release the profile lock when this configuration flow ends.
+
+	The lock itself is taken lazily at the first sign-in browser, so a
+	flow that never launches one holds nothing; this guarantees that a
+	lock that was taken is given back on every way out of the flow,
+	exception and Ctrl-C included. The flock would not outlive the
+	process anyway, but a test or a future in-process caller would.
+	"""
+	@functools.wraps(function)
+	def wrapped(*args, **kwargs):
+		try:
+			return function(*args, **kwargs)
+		finally:
+			release_profile_lock()
+	return wrapped
 
 def one_of_with_default(prompt: str, options: list[str], default: str) -> str:
 	while True:
@@ -15,7 +91,7 @@ def one_of_with_default(prompt: str, options: list[str], default: str) -> str:
 		if user_input in options:
 			return user_input
 		else:
-			print(f"Invalid choice.")
+			print("Invalid choice.")
 
 def positive_integer_with_default(prompt: str, default: int) -> int:
 	while True:
@@ -81,7 +157,8 @@ def default_unset_path_input(prompt: str, create: Literal["dir", "file", "none"]
 	while True:
 		if user_input := input(f"{prompt} (default: unset): ").strip():
 			path = Path(user_input)
-		else: return None
+		else:
+			return None
 
 		if create == "dir":
 			try:
@@ -103,6 +180,7 @@ def default_unset_path_input(prompt: str, create: Literal["dir", "file", "none"]
 		else:
 			print(f"Path '{path}' does not exist. Please enter a valid path.")
 
+@releases_profile_lock
 def configure_multi_account(f: TextIO):
 	root_data_dir = path_input("Enter the root data directory for accounts", Path(__file__).parent.parent / "data-dir", create="dir")
 
@@ -122,13 +200,16 @@ def configure_multi_account(f: TextIO):
 				print(f"Account name '{data_dir_name}' is already used. Please choose a different name.")
 				continue
 
-			if directory_name_is_valid(data_dir_name): break
+			if directory_name_is_valid(data_dir_name):
+				break
 
 			print(f"Invalid account name '{data_dir_name}'. Please use letters, digits, dot, dash or underscore, and do not end in a dot. Do not use spaces.")
 
 		accounts.append(data_dir_name)
 
 		if boolean_with_default("Would you like to sign in to this profile now?", True):
+			if not ensure_profile_lock(root_data_dir):
+				continue
 			print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
 			driver = start_driver(
@@ -149,7 +230,8 @@ def configure_multi_account(f: TextIO):
 				try:
 					driver.title
 					time.sleep(0.5)
-				except Exception: break
+				except Exception:
+					break
 
 
 	f.write(f"REWARDS_ACCOUNTS={','.join(accounts)}\n")
@@ -257,7 +339,7 @@ def main():
 	print("Welcome to the Rewards Farmer Configuration Script!")
 	print("This script will help you set up the necessary configuration for running the program.\n")
 
-	path_to_dotenv = path_input(f"Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
+	path_to_dotenv = path_input("Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
 
 	print("WARNING: This script will overwrite any existing configuration in the .env file.")
 
@@ -273,10 +355,11 @@ def main():
 	except OSError as e:
 		print(f"Error creating or clearing the .env file: {e}")
 
+@releases_profile_lock
 def manage_accounts():
 	print("Add, remove, or modify accounts without changing other configuration settings here.\n")
 
-	path_to_dotenv = path_input(f"Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
+	path_to_dotenv = path_input("Path to .env file: ", Path(__file__).parent.parent / ".env", create="file")
 
 	# we could use dotenv.get_key to read REWARDS_ACCOUNTS, but loading the .env file ensures that
 	# sign-in works correctly if the user configured custom paths for the driver and browser.
@@ -306,19 +389,22 @@ def manage_accounts():
 						print(f"Account name '{data_dir_name}' is already used. Please choose a different name.")
 						continue
 
-					if directory_name_is_valid(data_dir_name): break
+					if directory_name_is_valid(data_dir_name):
+						break
 
 					print(f"Invalid account name '{data_dir_name}'. Please use letters, digits, dot, dash or underscore, and do not end in a dot. Do not use spaces.")
 
 				current_accounts.append(data_dir_name)
 
 				if boolean_with_default("Would you like to sign in to this profile now?", True):
+					if not ensure_profile_lock(configured_root(path_to_dotenv)):
+						continue
 					print(f"Launching browser for account '{data_dir_name}' for sign-in")
 
 					driver = start_driver(
 						Account(
 							data_dir_name,
-							user_data_dir=Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir") / data_dir_name,
+							user_data_dir=configured_root(path_to_dotenv) / data_dir_name,
 							profile_name="Default",
 						)
 					)
@@ -333,7 +419,8 @@ def manage_accounts():
 						try:
 							driver.title
 							time.sleep(0.5)
-						except Exception: break
+						except Exception:
+							break
 
 		elif opt == "remove":
 			if not current_accounts:
@@ -359,12 +446,15 @@ def manage_accounts():
 				if acc_to_signin == "<none>":
 					break
 
+				if not ensure_profile_lock(configured_root(path_to_dotenv)):
+					continue
+
 				print(f"Launching browser for account '{acc_to_signin}' for sign-in")
 
 				driver = start_driver(
 					Account(
 						acc_to_signin,
-						user_data_dir=Path(dotenv.get_key(str(path_to_dotenv), "USER_DATA_DIR") or Path(__file__).parent.parent / "data-dir") / acc_to_signin,
+						user_data_dir=configured_root(path_to_dotenv) / acc_to_signin,
 						profile_name="Default",
 					)
 				)
@@ -379,9 +469,11 @@ def manage_accounts():
 					try:
 						driver.title
 						time.sleep(0.5)
-					except Exception: break
+					except Exception:
+						break
 
-		else: break
+		else:
+			break
 
 	# Update the .env file with the new account list
 
@@ -396,6 +488,6 @@ if __name__ == "__main__":
 
 	if launch_account_management:
 		manage_accounts()
-		exit()
+		sys.exit()
 
 	main()

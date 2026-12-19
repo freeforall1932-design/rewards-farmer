@@ -13,17 +13,17 @@ Paste the output into a bug report. Absent is a normal result for a task the
 variant does not ship. FAILED is what needs fixing.
 """
 
-import os
 import sys
 import time
 
-from selenium.webdriver.common.by import By
 from selenium.common.exceptions import NoSuchElementException
+from selenium.webdriver.common.by import By
 
 import accounts
 import browser
 import element_selectors
 import log_utils
+import run_lock
 
 RENDER_TIMEOUT = 60
 
@@ -115,6 +115,24 @@ def describe_environment(driver, report):
 def main():
 	log_utils.setup_logging()
 
+	# The same profile lock main.py takes. Without it this diagnostic can
+	# start Edge on a profile a scheduled farmer run is already using, and
+	# the driver error then blames the user for a collision the tool itself
+	# caused. Exit 3, matching main.py's busy code.
+	lock = run_lock.acquire("check_selectors")
+
+	if lock is None:
+		print("Another run is using the browser profiles (a farmer run or the accounts manager).")
+		print("Wait for it to finish, then run this again.")
+		return 3
+
+	try:
+		return _diagnose()
+	finally:
+		lock.release()
+
+
+def _diagnose():
 	driver = browser.start_driver(
 		accounts.get_default_account()
 	)

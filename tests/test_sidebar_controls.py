@@ -2,11 +2,13 @@
 import os
 import sys
 import unittest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from selenium.webdriver.common.by import By
-from selenium.common.exceptions import NoSuchElementException
-from element_selectors import ElementSelectionUtils
 from fakes import FakeDriver, FakeElement
+from selenium.common.exceptions import NoSuchElementException
+from selenium.webdriver.common.by import By
+
+from element_selectors import ElementSelectionUtils
 
 
 def selectors(buttons):

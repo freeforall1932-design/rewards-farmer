@@ -1,27 +1,27 @@
 import contextlib
-from dataclasses import replace
 import logging
 import os
-from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-import accounts
+from fakes import FakeElement
+from selenium.webdriver.common.by import By
+from test_rewards_state import StateDriver, link
+
 import browser
 import constants
 import main
-import rewards_tasks
+import quest_steps
 import rewards_state
+import rewards_tasks
 import run_lock
 import run_record
-import quest_steps
-from selenium.webdriver.common.by import By
-from fakes import FakeElement
-from test_rewards_state import StateDriver, link
 
 
 class DecisionTests(unittest.TestCase):
@@ -101,6 +101,8 @@ class CliPlanTests(unittest.TestCase):
 			(["--check-only"], main.RunPlan(read_state=True, check_only=True)),
 			(["--only-if-open"], main.RunPlan(read_state=True, only_if_open=True, min_points=15)),
 			(["--only-if-open", "--min-points", "7", "--run-if-unreadable"], main.RunPlan(True, True, False, 7, True)),
+			(["--strict"], main.RunPlan(strict=True)),
+			(["--only-if-open", "--strict"], main.RunPlan(read_state=True, only_if_open=True, min_points=15, strict=True)),
 		):
 			with self.subTest(flags=flags), mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(main, "main", return_value=8) as runner, mock.patch.object(main.os.path, "isfile", return_value=False):
 				self.assertEqual(main.cli(["--unattended", *flags]), 8)
@@ -183,6 +185,24 @@ class MainRecordTests(unittest.TestCase):
 		self.driver.set_script_timeout.assert_called_once_with(30)
 		self.driver.quit.assert_called_once()
 
+	def test_signed_out_state_stops_before_tasks_with_exit_four(self):
+		# A sign-in wall outranks the points decision: without this the run
+		# skipped as "unreadable" (exit 0) or ran and failed every task.
+		self.reader.return_value = rewards_state.RewardsState(unreadable="signed_out")
+		self.assertEqual(main.main(True, main.RunPlan(read_state=True)), 4)
+		events = self.events()
+		self.assertEqual(events[-1]["result"], "signed_out")
+		self.assertEqual(events[-1]["exit_code"], 4)
+		self.factory.assert_not_called()
+		account_end = next(event for event in events if event["type"] == "account_end")
+		self.assertEqual(account_end["error_code"], "signed_out")
+
+	def test_signed_out_state_stops_an_only_if_open_run_too(self):
+		self.reader.return_value = rewards_state.RewardsState(unreadable="signed_out")
+		self.assertEqual(main.main(True, main.RunPlan(only_if_open=True)), 4)
+		self.assertEqual(self.events()[-1]["result"], "signed_out")
+		self.factory.assert_not_called()
+
 	def test_state_before_task_creation_and_after_headers_clear(self):
 		calls = []
 		def read(*args, **kwargs):
@@ -204,6 +224,25 @@ class MainRecordTests(unittest.TestCase):
 		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
 		self.assertEqual(main.main(True), 0)
 		self.assertEqual(self.events()[-1]["result"], "partial")
+
+	def test_strict_turns_a_task_failure_into_exit_one(self):
+		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
+		self.assertEqual(main.main(True, main.RunPlan(strict=True)), 1)
+		events = self.events()
+		# The recorded result stays honest: the run was partial, and the
+		# exit code is what --strict adds.
+		self.assertEqual(events[-1]["result"], "partial")
+		self.assertEqual(events[-1]["exit_code"], 1)
+
+	def test_without_strict_a_task_failure_still_exits_zero(self):
+		# The documented default contract, pinned next to its override.
+		self.tasks.complete_all_tasks.side_effect = lambda: run_record.emit("task_end", task="daily_set", outcome="fail")
+		self.assertEqual(main.main(True), 0)
+		self.assertEqual(self.events()[-1]["exit_code"], 0)
+
+	def test_strict_is_silent_when_every_task_passed(self):
+		self.assertEqual(main.main(True, main.RunPlan(strict=True)), 0)
+		self.assertEqual(self.events()[-1]["exit_code"], 0)
 
 	def test_no_browser_is_failed_exit_one(self):
 		browser.start_driver.return_value = None

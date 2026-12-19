@@ -4,7 +4,6 @@ import pygame
 
 from mouse_trajectory import get_bezier_path, get_distorted_bezier_path
 
-
 WINDOW_SIZE = (1100, 700)
 BACKGROUND = (246, 243, 236)
 PATH_COLOR = (38, 42, 47)

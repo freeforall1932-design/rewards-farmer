@@ -1,6 +1,11 @@
 import logging
-from selenium.common.exceptions import WebDriverException, JavascriptException, NoSuchWindowException
+
 from selenium import webdriver
+from selenium.common.exceptions import (
+	JavascriptException,
+	NoSuchWindowException,
+	WebDriverException,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +28,8 @@ Document.prototype.hasFocus = function() { return true; };
 window.hasFocus = function() { return true; };
 document.dispatchEvent(new Event('visibilitychange'));
 """)
-		except JavascriptException: pass # it's probably a property redef exc
+		except JavascriptException:
+			pass # it's probably a property redef exc
 
 	def switch_to_other_tab(self):
 		current_window = self.driver.current_window_handle
@@ -39,7 +45,7 @@ document.dispatchEvent(new Event('visibilitychange'));
 				self.ensure_focus()
 				return
 
-	def close_all_other_tabs(self, exceptions: list[str] = None):
+	def close_all_other_tabs(self, exceptions: list[str] | None = None):
 		if exceptions is None:
 			try:
 				exceptions = [self.driver.current_window_handle]
@@ -71,7 +77,6 @@ document.dispatchEvent(new Event('visibilitychange'));
 				except (WebDriverException, NoSuchWindowException):
 					logger.warning("Could not close tab with handle %s and URL %s.", handle, tab_url)
 					self.problematic_tabs.add(handle)
-					pass
 
 		handles = self.driver.window_handles
 		if switch_back_to and switch_back_to in handles:

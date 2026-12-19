@@ -1,19 +1,20 @@
 """Diagnostic classifications on fixed pages, without starting a browser."""
 
-from contextlib import ExitStack, redirect_stdout
 import io
 import os
 import sys
 import unittest
+from contextlib import ExitStack, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from fakes import FakeDriver, FakeElement
 from selenium.webdriver.common.by import By
+
 import accounts
 import check_selectors
 import element_selectors
-from fakes import FakeDriver, FakeElement
 
 SECTIONS = "/html/body/div[2]/div[2]/div/main/section"
 
@@ -99,6 +100,8 @@ class CheckSelectors(unittest.TestCase):
 				return False
 		with ExitStack() as stack:
 			stack.enter_context(mock.patch.object(check_selectors.log_utils, "setup_logging"))
+			# main() takes the profile lock; keep these tests off the real data-dir.
+			run_lock = stack.enter_context(mock.patch.object(check_selectors, "run_lock"))
 			stack.enter_context(mock.patch.object(check_selectors.accounts, "get_default_account", return_value=accounts.Account("sample", "synthetic-profile", "Default")))
 			stack.enter_context(mock.patch.object(check_selectors.browser, "start_driver", return_value=driver))
 			stack.enter_context(mock.patch.object(check_selectors.element_selectors, "ElementSelectionUtils", return_value=elements))
@@ -110,6 +113,8 @@ class CheckSelectors(unittest.TestCase):
 			stack.enter_context(redirect_stdout(output))
 			code = check_selectors.main()
 		self.assertEqual(driver.quit_calls, 1)
+		run_lock.acquire.assert_called_once_with("check_selectors")
+		run_lock.acquire.return_value.release.assert_called_once_with()
 		return code, report.rows, output.getvalue(), opener, activities
 
 	def test_render_timeout_suggests_signin_without_blame_for_consent(self):
@@ -142,7 +147,7 @@ class CheckSelectors(unittest.TestCase):
 				activities.assert_not_called()
 
 	def test_absent_daily_set_does_not_hide_an_unrelated_failure(self):
-		code, rows, output, opener, activities = self.run_diagnostic(DiagnosticDriver(dashboard=False))
+		code, rows, output, _opener, activities = self.run_diagnostic(DiagnosticDriver(dashboard=False))
 		self.assertEqual(code, 1)
 		self.assertEqual([row[0] for row in rows if row[1] == "FAILED"], ["get_dashboard_tab", "get_open_visual_search_sidebar"])
 		self.assertIn("FAILED=2", output)
@@ -161,7 +166,7 @@ class CheckSelectors(unittest.TestCase):
 		for displayed in (True, False):
 			with self.subTest(displayed=displayed):
 				streaks = FakeElement(attributes={"id": "streaks"}, displayed=displayed)
-				code, rows, output, opener, activities = self.run_diagnostic(DiagnosticDriver(streaks=streaks))
+				code, rows, _output, _opener, activities = self.run_diagnostic(DiagnosticDriver(streaks=streaks))
 				self.assertEqual(code, 1)
 				self.assertEqual(next(row[1] for row in rows if row[0] == "get_open_daily_set_button"), "FAILED")
 				activities.assert_not_called()
@@ -169,7 +174,7 @@ class CheckSelectors(unittest.TestCase):
 	def test_resolved_daily_set_keeps_panel_subchecks(self):
 		streaks = FakeElement(attributes={"id": "streaks"})
 		driver = DiagnosticDriver(streaks=streaks, opener=True)
-		code, rows, output, opener, activities = self.run_diagnostic(driver)
+		code, rows, _output, _opener, activities = self.run_diagnostic(driver)
 		self.assertEqual(code, 0)  # The rendered Daily Set tile proves visual search absent.
 		self.assertIn(("get_daily_set_elements", "OK", "3 element(s)"), rows)
 		self.assertEqual(activities.call_count, 2)
@@ -180,7 +185,7 @@ class CheckSelectors(unittest.TestCase):
 		for section_ids in ([], ["moreactivities"]):
 			with self.subTest(section_ids=section_ids):
 				driver = DiagnosticDriver(opener=True, section_ids=section_ids)
-				code, rows, output, opener, activities = self.run_diagnostic(driver)
+				code, rows, _output, opener, activities = self.run_diagnostic(driver)
 				self.assertEqual(code, 0)  # Daily set succeeds; visual streaks is absent.
 				self.assertIn(("get_open_daily_set_button", "OK", "'Daily set streak'"), rows)
 				self.assertIn(("get_daily_set_elements", "OK", "3 element(s)"), rows)
@@ -215,6 +220,39 @@ class CheckSelectors(unittest.TestCase):
 			_, rows, _, _, _ = self.run_diagnostic(DiagnosticDriver())
 		self.assertIn(("get_open_visual_search_sidebar", "FAILED", "RuntimeError"), rows)
 		self.assertIn("get_all_misc_cards", [row[0] for row in rows])
+
+
+class ProfileLock(unittest.TestCase):
+	"""The diagnostic must not collide with a run that already holds the profile."""
+
+	def test_a_busy_profile_exits_3_without_starting_a_browser(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors.browser, "start_driver") as start:
+			run_lock.acquire.return_value = None
+			with redirect_stdout(io.StringIO()) as output:
+				code = check_selectors.main()
+
+		self.assertEqual(code, 3)
+		start.assert_not_called()
+		self.assertIn("Another run is using the browser profiles", output.getvalue())
+
+	def test_the_lock_is_released_when_the_diagnostic_succeeds(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors, "_diagnose", return_value=0):
+			self.assertEqual(check_selectors.main(), 0)
+
+		run_lock.acquire.assert_called_once_with("check_selectors")
+		run_lock.acquire.return_value.release.assert_called_once_with()
+
+	def test_the_lock_is_released_when_the_diagnostic_raises(self):
+		with mock.patch.object(check_selectors.log_utils, "setup_logging"), \
+				mock.patch.object(check_selectors, "run_lock") as run_lock, \
+				mock.patch.object(check_selectors, "_diagnose", side_effect=RuntimeError("boom")):
+			self.assertRaises(RuntimeError, check_selectors.main)
+
+		run_lock.acquire.return_value.release.assert_called_once_with()
 
 
 if __name__ == "__main__":

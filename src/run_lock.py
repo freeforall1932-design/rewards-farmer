@@ -1,14 +1,14 @@
 """One OS-owned lock for every profile under a USER_DATA_DIR."""
 
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import ctypes
-from ctypes import wintypes
 import json
 import os
-from pathlib import Path
 import tempfile
 import time
+from ctypes import wintypes
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 import constants
 from file_replace import read_file, replace_file
@@ -126,7 +126,7 @@ def acquire(owner: str, run_id: str | None = None, account: str | None = None, d
 		raise
 	try:
 		info = LockInfo(owner, os.getpid(), _process_created(os.getpid()) if os.name == "nt" else None,
-			run_id, account, datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+			run_id, account, datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
 		with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
 			temp = stream.name
 			json.dump(asdict(info), stream, ensure_ascii=False, separators=(",", ":"))
